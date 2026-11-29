@@ -95,14 +95,19 @@ export function resolveIbisReferences({
 
     const kind = role === "pulldown" || role === "groundClamp" ? "gnd" : "power"
     const network = vendor?.[role]
-    const railRole = role === "external" ? "pullup" : role
     const candidates = new Set<string>()
     for (const [railPin, port] of Object.entries(pinToSourcePort)) {
       const candidate = component.pins[railPin]
-      if (candidate?.model.toLowerCase() !== kind) continue
+      const candidateModel = candidate?.model.toLowerCase()
+      const matchesKind =
+        role === "external"
+          ? candidateModel === "power" || candidateModel === "gnd"
+          : candidateModel === kind
+      if (!matchesKind) continue
+      const railBuses = Object.values(component.pinMapping[railPin] ?? {})
       if (
         !network ||
-        component.pinMapping[railPin]?.[railRole] === network ||
+        railBuses.includes(network) ||
         candidate.signal === network ||
         railPin === network
       ) {
@@ -119,8 +124,28 @@ export function resolveIbisReferences({
     return port
   }
 
-  const pullup = infer("pullup")
-  const pulldown = infer("pulldown")
+  const powerClamp =
+    explicit.powerClamp || vendor?.powerClamp ? infer("powerClamp") : undefined
+  const groundClamp =
+    explicit.groundClamp || vendor?.groundClamp
+      ? infer("groundClamp")
+      : undefined
+  const pullup =
+    !explicit.pullup &&
+    !vendor?.pullup &&
+    vendor?.powerClamp &&
+    !voltageCheck?.buffer.pullup &&
+    powerClamp
+      ? powerClamp
+      : infer("pullup")
+  const pulldown =
+    !explicit.pulldown &&
+    !vendor?.pulldown &&
+    vendor?.groundClamp &&
+    !voltageCheck?.buffer.pulldown &&
+    groundClamp
+      ? groundClamp
+      : infer("pulldown")
   if (voltageCheck) {
     const { buffer } = voltageCheck
     const nominal = resolveIbisReferenceVoltages(voltageCheck)
@@ -152,12 +177,8 @@ export function resolveIbisReferences({
   const references: ResolvedIbisReferencePorts = {
     pullup,
     pulldown,
-    powerClamp:
-      explicit.powerClamp || vendor?.powerClamp ? infer("powerClamp") : pullup,
-    groundClamp:
-      explicit.groundClamp || vendor?.groundClamp
-        ? infer("groundClamp")
-        : pulldown,
+    powerClamp: powerClamp ?? pullup,
+    groundClamp: groundClamp ?? pulldown,
   }
   if (pullup === pulldown) {
     throw new IbisReferenceError(
