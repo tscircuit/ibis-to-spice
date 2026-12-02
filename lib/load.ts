@@ -1,5 +1,6 @@
-import { unzipSync } from "fflate"
 import { convertIbisComponentToSpice, sourceHash } from "./convert"
+import { extractIbisZipMember } from "./extract-ibis-zip-member"
+import { normalizeArchiveMemberPath } from "./normalize-archive-member-path"
 import { IbisError } from "./parse-ibis"
 import type { IbisModelConfig, IbisSource } from "./types"
 import { validateIbisDefinitionSource } from "./validate-source"
@@ -13,29 +14,50 @@ export async function loadIbisSource(
   >,
   fetcher: IbisFetch = fetch,
 ): Promise<string> {
-  if (Boolean(config.source) === Boolean(config.sourceUrl))
+  const hasInlineSource = config.source !== undefined
+  const hasSourceUrl = config.sourceUrl !== undefined
+  if (hasInlineSource === hasSourceUrl)
     throw new IbisError(
       "invalid_source",
       "Provide exactly one of source or sourceUrl",
     )
-  if (config.source) {
-    if (
-      config.sha256 &&
-      sourceHash(config.source) !== config.sha256.toLowerCase()
-    )
+  if (hasInlineSource) {
+    if (config.archivePath !== undefined)
       throw new IbisError(
-        "hash_mismatch",
-        "Inline IBIS source does not match sha256",
+        "invalid_source",
+        "Inline IBIS text cannot select an archivePath",
       )
-    return config.source
+    if (new TextEncoder().encode(config.source!).length > MAX_BYTES)
+      throw new IbisError("source_too_large", "IBIS text exceeds 64 MiB")
+    if (config.sha256 !== undefined) {
+      if (!/^[a-f0-9]{64}$/i.test(config.sha256))
+        throw new IbisError(
+          "invalid_hash",
+          "Inline source SHA-256 must contain 64 hex digits",
+        )
+      if (sourceHash(config.source!) !== config.sha256.toLowerCase())
+        throw new IbisError(
+          "hash_mismatch",
+          "Inline IBIS source does not match sha256",
+        )
+    }
+    return config.source!
   }
-  if (!/^https?:\/\//.test(config.sourceUrl!))
+  if (!/^https?:\/\//.test(config.sourceUrl!.trim()))
     throw new IbisError("invalid_url", "IBIS sourceUrl must use HTTP or HTTPS")
   if (!/^[a-f0-9]{64}$/i.test(config.sha256 ?? ""))
     throw new IbisError(
       "missing_hash",
       "URL-based IBIS models require the SHA-256 of the .ibs bytes",
     )
+  if (config.archivePath !== undefined) {
+    if (!config.archivePath.trim())
+      throw new IbisError(
+        "missing_archive_path",
+        "ZIP sources require an explicit archivePath",
+      )
+    normalizeArchiveMemberPath(config.archivePath)
+  }
   const response = await fetcher(config.sourceUrl!)
   if (!response.ok)
     throw new IbisError(
@@ -58,16 +80,11 @@ export async function loadIbisSource(
         "missing_archive_path",
         "ZIP sources require an explicit archivePath",
       )
-    const archive = unzipSync(bytes, {
-      filter: (entry) =>
-        entry.name === config.archivePath && entry.originalSize <= MAX_BYTES,
+    sourceBytes = extractIbisZipMember({
+      archiveBytes: bytes,
+      memberPath: config.archivePath,
+      maxBytes: MAX_BYTES,
     })
-    sourceBytes = archive[config.archivePath]
-    if (!sourceBytes)
-      throw new IbisError(
-        "missing_archive_member",
-        "Selected IBIS archive member is missing or exceeds 64 MiB",
-      )
   } else if (config.archivePath)
     throw new IbisError(
       "invalid_archive",
@@ -78,7 +95,9 @@ export async function loadIbisSource(
       "hash_mismatch",
       "Downloaded IBIS file does not match sha256",
     )
-  return new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes)
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    sourceBytes,
+  )
 }
 
 export async function resolveIbisModel(
@@ -142,12 +161,25 @@ export async function loadIbisDefinitionSource(
   if (source.sha256 && sourceHash(bytes) !== source.sha256.toLowerCase()) throw new IbisError("hash_mismatch", "Original source bytes do not match SHA-256")
   const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b
   if (isZip) {
-    if (!source.archive?.member) throw new IbisError("missing_archive_path", "ZIP sources require an explicit archive.member")
-    const selected = source.archive.member
-    const archive = unzipSync(bytes, { filter: (entry) => entry.name === selected && entry.originalSize <= MAX_BYTES })
-    bytes = archive[selected]
-    if (!bytes) throw new IbisError("missing_archive_member", "IBIS archive member is missing or exceeds 64 MiB")
-    if (source.archive.memberSha256 && sourceHash(bytes) !== source.archive.memberSha256.toLowerCase()) throw new IbisError("member_hash_mismatch", "Extracted archive member does not match SHA-256")
-  } else if (source.archive) throw new IbisError("invalid_archive", "archive was provided for a non-ZIP source")
+    if (!source.archive?.member)
+      throw new IbisError(
+        "missing_archive_path",
+        "ZIP sources require an explicit archive.member",
+      )
+    bytes = extractIbisZipMember({
+      archiveBytes: bytes,
+      memberPath: source.archive.member,
+      maxBytes: MAX_BYTES,
+    })
+    if (
+      source.archive.memberSha256 &&
+      sourceHash(bytes) !== source.archive.memberSha256.toLowerCase()
+    )
+      throw new IbisError(
+        "member_hash_mismatch",
+        "Extracted archive member does not match SHA-256",
+      )
+  } else if (source.archive)
+    throw new IbisError("invalid_archive", "archive was provided for a non-ZIP source")
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes)
 }
