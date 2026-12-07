@@ -106,9 +106,45 @@ Every modeled signal requires a compatible fixed run state. Enabled output requi
 
 Supported selected models are table-based `Input`, `Output`, `I/O` and `3-state`, with clamp I/V tables, `C_comp`, explicit corners and lumped package R/L/C. Actual output transitions require two independent resistive V/T fixtures per edge. The converter derives switching weights from those tables, clamps, capacitance and fixture currents; the PWL sources control weights, never force output-pad voltages.
 
-`packagePolicy: "vendor"` stamps scalar signal and supply/reference R/L/C. Shunt capacitance splits equally between the board and die ends of each branch. A rail with nonzero DC resistance gets a nominal die bias when IBIS declares one. A lossless rail uses the board bias.
+`packagePolicy: "vendor"` stamps scalar signal and supply/reference R/L/C. Shunt capacitance splits equally between the board and die ends of each branch. A rail with nonzero DC resistance gets a nominal die bias (`VDIE`) when IBIS declares one, unless `packageDieRails: "package"` is set. A lossless rail uses the board bias.
 
-For a local `[Define Package Model]`, the converter reads full, banded or sparse R/L/C matrices in `[Pin Numbers]` order. The R/L series paths of unused pins are open. Capacitance on unused floating pins is eliminated with a charge-conserving Schur complement. Pins outside the matrix use scalar data or share the branch of a merged rail bus. Callers connect merged rail terminals to the same board net. The result records the reduced matrices and reports any conversion of positive coupling magnitudes to Maxwell signs. `parseIbis(source).getPackageModel(name)` returns the declared matrices and pins on demand. External package files and distributed package sections are outside this scope.
+For a local `[Define Package Model]`, the converter reads full, banded or sparse R/L/C matrices in `[Pin Numbers]` order. The R/L series paths of unused pins are open. Capacitance on unused floating pins is eliminated with a charge-conserving Schur complement. Pins outside the matrix use scalar data or are associated with a matrix pin on a merged rail bus. The default output uses one package branch for a merged bus. With package rail modeling enabled, each mapped pin has a branch to the common die rail. The result records the reduced matrices and reports any conversion of positive coupling magnitudes to Maxwell signs. `parseIbis(source).getPackageModel(name)` returns the declared matrices and pins on demand. External package files and distributed package sections are outside this scope.
+
+### Package die rails and parallel balls
+
+Simultaneous switching noise (SSN) is the dip of a chip's internal (die) supply and the rise of its die ground when many outputs switch at once: the supply current changes quickly through the package inductance between the board and the die. Two optional definition fields let callers model it without editing SPICE text. Leaving both options out preserves the default output byte for byte.
+
+| Field | Type | Default | Effect under `packagePolicy: "vendor"` |
+|---|---|---|---|
+| `packageDieRails` | `"ideal-bias" \| "package"` | `"ideal-bias"` | `"package"` emits no `VDIE` sources. Every die pullup, pulldown, power-clamp and ground-clamp rail reaches the board only through its package R/L/C, including a pin shared by both clamps, a merged rail bus, and zero-R, zero-L or capacitor-only branches. A rail port that maps no physical pin is a direct terminal. No die capacitance is added; callers choose it. |
+| `packageBallCounts` | `Record<physicalPin, number>` | `{}` | A mapped rail pin stands for N ≥ 1 identical balls in parallel. A scalar branch becomes R/N, L/N and N times the board-side and die-side shunt C. Extra balls add reference capacitance. The converter folds lossless copies into the inductance matrix and keeps a parallel series branch for resistive copies. Each physical pin has its own count, which defaults to one. |
+
+```ts
+const result = convertIbisModelToSpice(source, {
+  ...definition,
+  packagePolicy: "vendor",
+  packageDieRails: "package",
+  packageBallCounts: { E5: 12, A1: 16 },
+}, run)
+const { railPins, buffers } = result.metadata.packageRails!
+// railPins[i]: { port, subcircuitPort: "REF0", physicalPin, roles, buffers: ["XBUF0"],
+//   boardNode, dieNode, branchPin, ballCount, packageElements: ["RPKG4", ...], dieBiasSource? }
+// buffers[i]: { instance: "XBUF0", port, physicalPin, nodes: { pullup, pulldown, powerClamp, groundClamp, external? } }
+```
+
+`metadata.packageRails` is present for every conversion. Package cards are the last cards before the component's `.ends`, so a caller can add its own die decoupling there between the reported die nodes.
+
+Setting `packageDieRails: "package"` or supplying a ball count enables per-pin package branches under `packagePolicy: "vendor"`. If two physical pins map to one port, their branches meet at the same board node and at the same die node. Each count expands only the named pin, using that pin's package values. A merged matrix bus also shares a die node, even when its mapped pins have separate board ports. The listed matrix pin carries the couplings to neighboring pins. If it is unmapped, the first mapped member represents it. Other mapped members use its self resistance, self inductance and reference capacitance as uncoupled branches. The reference capacitance is the sum of the matrix row, after accounting for the capacitances to neighboring pins.
+
+Lossless series paths on the same board port and die rail share an equivalent inductor. If a pin already shorts these nodes, the converter folds any inductive coupling into the remaining matrix. All pins still contribute their specified shunt capacitance. For lossless pins that meet at the same node on the board, map them to the same port so the converter can reduce their shared path. Separate mapped ports describe separate board inputs to the package.
+
+For ports with several stamped pins, `railPins[i].physicalBranches` lists the pin, branch key, board node, ball count and SPICE element names for each branch. The existing singular fields describe the first mapped physical pin. For a scalar ground pin that is its own shunt reference, each half of the package capacitance connects across the board-to-die path. This works with ground rails that float relative to SPICE node zero.
+
+**Coupled matrix pins with N balls.** One ball has the mutual resistance, inductance and capacitance in the matrix. Each extra ball contributes its self resistance, self inductance and reference capacitance. The mutual capacitance stays in place once.
+
+For a pin with zero resistance and a nonzero self inductance L, the emitted matrix uses L/N for the pin and M/N for each mutual inductance M to a neighbor. The inductance terms between neighbors j and k decrease by (1 − 1/N) M<sub>j</sub>M<sub>k</sub>/L, including each neighbor's self term. This gives one series path and removes the circulating current that can make ngspice's DC operating point singular. A pin with zero resistance and inductance already shorts its board and die ends. Its extra balls contribute reference capacitance at the shared node.
+
+For a resistive pin, the converter keeps one parallel branch for its N − 1 uncoupled copies and uses R/(N − 1) and L/(N − 1) for the series values. This preserves the full frequency response when eliminating the parallel branch would give a frequency-dependent impedance. Extra-ball shunts scale with N − 1 in either case.
 
 `packagePolicy: "omit"` excludes the package and records its omission. Metadata keeps the declared scalar terms, using null for an unavailable value.
 

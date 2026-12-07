@@ -12,6 +12,10 @@ export interface PackageBranch {
   seriesEndSpiceNode: string
   dieSpiceNode: string
   elements: string[]
+  resistanceOhms: number
+  inductanceHenries: number
+  scalarInductorName?: string
+  ballCount: number
   capacitanceFarads: number
 }
 
@@ -24,6 +28,7 @@ export function buildPackageBranch({
   terms,
   coupled,
   railVoltageVolts,
+  ballCount = 1,
 }: {
   terminal: string
   packagePinName: string
@@ -32,20 +37,26 @@ export function buildPackageBranch({
   terms: PinPackageTerms | undefined
   coupled?: CoupledPackageModel
   railVoltageVolts?: number
+  /** Identical balls in parallel: a scalar branch takes R/N, L/N and N times C. */
+  ballCount?: number
 }): PackageBranch {
   const elements: string[] = []
   const matrixIndex = coupled?.activePins.indexOf(matrixPinName)
   let boardSpiceNode = terminal
   let seriesEndSpiceNode = terminal
   let resistanceOhms: number
+  let inductanceHenries: number
+  let scalarInductorName: string | undefined
   let capacitanceFarads = 0
   if (coupled && matrixIndex !== undefined && matrixIndex >= 0) {
-    if (matrixPinName !== packagePinName) {
+    resistanceOhms = coupled.R[matrixIndex][matrixIndex]
+    inductanceHenries = coupled.L[matrixIndex][matrixIndex]
+    const hasSeriesImpedance = resistanceOhms > 0 || inductanceHenries > 0
+    if (hasSeriesImpedance && matrixPinName !== packagePinName) {
       boardSpiceNode = `PKGM${index}`
       elements.push(`VPKGM${index} ${terminal} ${boardSpiceNode} 0`)
     }
-    seriesEndSpiceNode = `PKGD${matrixIndex}`
-    resistanceOhms = coupled.R[matrixIndex][matrixIndex]
+    if (hasSeriesImpedance) seriesEndSpiceNode = `PKGD${matrixIndex}`
   } else {
     if (
       !terms ||
@@ -62,9 +73,9 @@ export function buildPackageBranch({
         "invalid_package",
         `${packagePinName}: complete nonnegative vendor package R/L/C required`,
       )
-    const { inductanceHenries } = terms
-    resistanceOhms = terms.resistanceOhms
-    capacitanceFarads = terms.capacitanceFarads
+    inductanceHenries = terms.inductanceHenries / ballCount
+    resistanceOhms = terms.resistanceOhms / ballCount
+    capacitanceFarads = terms.capacitanceFarads * ballCount
     let prefix = `PKG`
     if (coupled) prefix = `PKGU`
     if (resistanceOhms > 0) {
@@ -75,8 +86,9 @@ export function buildPackageBranch({
     }
     if (inductanceHenries > 0) {
       const nextSpiceNode = `${prefix}L${index}`
+      scalarInductorName = `L${prefix}${index}`
       elements.push(
-        `L${prefix}${index} ${seriesEndSpiceNode} ${nextSpiceNode} ${inductanceHenries}`,
+        `${scalarInductorName} ${seriesEndSpiceNode} ${nextSpiceNode} ${inductanceHenries}`,
       )
       seriesEndSpiceNode = nextSpiceNode
     }
@@ -95,6 +107,10 @@ export function buildPackageBranch({
     seriesEndSpiceNode,
     dieSpiceNode,
     capacitanceFarads,
+    resistanceOhms,
+    inductanceHenries,
+    scalarInductorName,
+    ballCount,
     elements,
   }
 }

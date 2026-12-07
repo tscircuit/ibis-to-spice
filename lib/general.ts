@@ -1,9 +1,11 @@
 import {
   buildExtendedPackage,
   PACKAGE_OMISSION,
-  PACKAGE_WARNING,
+  packageWarning,
   usesSignalSeriesOnly,
 } from "./package-conversion"
+import { describePackageRails } from "./package-rail-metadata"
+import { resolvePackageRailOptions } from "./package-rail-options"
 import { scheduleSwitchingCoefficients } from "./switching-coefficients"
 import type {
   SwitchingCoefficientSamples,
@@ -367,9 +369,18 @@ export function convertIbisModelToSpice(
       stimulusHash: schedule?.sha256,
     })
   }
-  const rails = [
-    ...new Set(pins.flatMap((pin) => Object.values(pin.references))),
-  ].sort()
+  const railPorts = new Set(pins.flatMap((pin) => Object.values(pin.references)))
+  if (
+    definition.packagePolicy === "vendor" &&
+    (definition.packageDieRails === "package" ||
+      Object.keys(definition.packageBallCounts || {}).length > 0)
+  ) {
+    for (const [pin, port] of mapped) {
+      const model = component.pins[pin].model.toLowerCase()
+      if (model === "power" || model === "gnd") railPorts.add(port)
+    }
+  }
+  const rails = [...railPorts].sort()
   const omissions =
     definition.packagePolicy === "omit" ? [PACKAGE_OMISSION] : []
   const cornerIndex = { typical: 0, minimum: 1, maximum: 2 }[definition.corner]
@@ -417,28 +428,34 @@ export function convertIbisModelToSpice(
   rails.forEach((port, i) => {
     mapping[`REF${i}`] = port
   })
+  const railOptions = resolvePackageRailOptions({ definition, packageData })
   const usesExtendedPackage =
-    definition.packagePolicy === "vendor" && !usesSignalSeriesOnly(packageData)
+    definition.packagePolicy === "vendor" &&
+    (!railOptions.isDefault || !usesSignalSeriesOnly(packageData))
   // Keep the independently reusable die/schedule identity for a package stamped around it.
   const identityMetadata = usesExtendedPackage
     ? { ...metadata, packagePolicy: "omit", omissions: [PACKAGE_OMISSION] }
     : metadata
-  const name = `IBIS_${sourceHash(JSON.stringify([identityMetadata, schedules, duration])).slice(0, 20)}`
-  const extendedPackage = usesExtendedPackage
-    ? buildExtendedPackage({
-        mapping,
-        metadata,
-        component,
-        document,
-        buffers: convertedBuffers,
-        corner: definition.corner,
-        sourceLabel:
-          options.sourceLabel ||
-          definition.source.file ||
-          definition.source.url ||
-          "(inline IBIS)",
-      })
-    : undefined
+  const identity: unknown[] = [identityMetadata, schedules, duration]
+  if (railOptions.isDefault === false) identity.push(railOptions.identity)
+  const name = `IBIS_${sourceHash(JSON.stringify(identity)).slice(0, 20)}`
+  let extendedPackage: ReturnType<typeof buildExtendedPackage> | undefined
+  if (usesExtendedPackage) {
+    extendedPackage = buildExtendedPackage({
+      mapping,
+      metadata,
+      component,
+      document,
+      buffers: convertedBuffers,
+      corner: definition.corner,
+      sourceLabel:
+        options.sourceLabel ||
+        definition.source.file ||
+        definition.source.url ||
+        "(inline IBIS)",
+      railOptions,
+    })
+  }
   const refNode = (port: string) =>
     extendedPackage?.dieNodes.get(port) || `REF${rails.indexOf(port)}`
   const tails: WaveformTailTruncation[] = []
@@ -490,12 +507,14 @@ export function convertIbisModelToSpice(
       `XBUF${i} ${die} ${[pin.references.pullup, pin.references.pulldown, pin.references.powerClamp, pin.references.groundClamp, ...(pin.references.external ? [pin.references.external] : [])].map(refNode).join(" ")}${schedule ? ` KU${i} KD${i}` : ""} ${bufferName}`,
     )
   }
-  if (extendedPackage) lines.push(...extendedPackage.elements)
+  if (extendedPackage)
+    lines.push(...extendedPackage.elements.map((stamp) => stamp.card))
   lines.push(`.ends ${name}`)
   const warnings = [...omissions]
   if (tails.length) warnings.push(SETTLED_TAIL_WARNING)
   if (extendedPackage) warnings.push(...extendedPackage.warnings)
-  else if (definition.packagePolicy === "vendor") warnings.push(PACKAGE_WARNING)
+  else if (definition.packagePolicy === "vendor")
+    warnings.push(packageWarning(railOptions.dieRails))
   return {
     source: [...lines, ...buffers].join("\n") + "\n",
     spicePinMapping: mapping,
@@ -505,6 +524,14 @@ export function convertIbisModelToSpice(
       ...metadata,
       packageData: extendedPackage?.data || metadata.packageData,
       ...(tails.length ? { switchingTails: tails } : {}),
+      packageRails: describePackageRails({
+        rails,
+        pins,
+        mappedPins: packageData.mappedPins,
+        extendedPackage,
+        dieRails: railOptions.dieRails,
+        ballCounts: railOptions.ballCounts,
+      }),
     },
   }
 }

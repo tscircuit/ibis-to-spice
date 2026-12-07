@@ -5,9 +5,13 @@ import {
 } from "./coupled-package"
 import {
   buildPackageCapacitances,
-  buildPackageNetwork,
+  buildDefaultPackageNetwork,
+  buildPhysicalPackageNetwork,
+  type PackageNetwork,
+  type PackageStamp,
   resolvePackageTerminals,
 } from "./package-network"
+import type { PackageRailOptions } from "./package-rail-options"
 import { resolveRailReferences } from "./package-rails"
 import type {
   ConvertedBuffer,
@@ -15,23 +19,32 @@ import type {
   IbisConversionMetadata,
   IbisCorner,
   IbisDocument,
+  IbisPackageDieRails,
 } from "./types"
 
 const PACKAGE_WARNING =
   "Vendor package parasitics applied. Die voltage sources bias rail branches with DC resistance."
 
+const PACKAGE_DIE_RAIL_WARNING =
+  "Vendor package parasitics applied. Die rails reach the board only through their package branches; no ideal die bias sources."
+
 const COUPLED_PACKAGE_WARNING = [
   "Coupled package: zero series current and floating capacitance at unused pins.",
   "One lumped pi section represents each matrix pin.",
-  "Other pins use [Pin] or [Package] values, or share the branch for a merged rail bus.",
 ].join(" ")
+const MERGED_PACKAGE_WARNING =
+  "Other pins use [Pin] or [Package] values, or share the branch for a merged rail bus."
+const PHYSICAL_PACKAGE_WARNING =
+  "Other pins use [Pin] or [Package] values. Merged pins retain their board connections and share a die rail."
 
 export const PACKAGE_OMISSION =
   "Vendor package excluded by explicit packagePolicy=omit"
 
-interface ExtendedPackage {
+/** The stamped package network and the data callers need to describe it. */
+export interface ExtendedPackage {
   dieNodes: Map<string, string>
-  elements: string[]
+  elements: PackageStamp[]
+  network: PackageNetwork
   data: IbisConversionMetadata["packageData"]
   warnings: string[]
 }
@@ -68,6 +81,7 @@ export function buildExtendedPackage({
   buffers,
   corner,
   sourceLabel,
+  railOptions,
 }: {
   mapping: Record<string, string>
   metadata: IbisConversionMetadata
@@ -76,14 +90,18 @@ export function buildExtendedPackage({
   buffers: ConvertedBuffer[]
   corner: IbisCorner
   sourceLabel: string
+  railOptions: PackageRailOptions
 }): ExtendedPackage {
-  const terminals = resolvePackageTerminals(
+  const { dieRails, ballCounts, isDefault } = railOptions
+  const terminals = resolvePackageTerminals({
     mapping,
-    metadata.packageData.mappedPins,
-  )
-  const physicalPins = terminals.flatMap(({ packagePinName }) =>
-    packagePinName === undefined ? [] : [packagePinName],
-  )
+    mappedPins: metadata.packageData.mappedPins,
+    usePhysicalRails: !isDefault,
+  })
+  const physicalPins = terminals.flatMap(({ packagePinName }) => {
+    if (packagePinName === undefined) return []
+    return [packagePinName]
+  })
   const coupled = resolveCoupledPackage({
     document,
     component,
@@ -94,12 +112,10 @@ export function buildExtendedPackage({
     buffers,
     corner,
   })
-  const network = buildPackageNetwork({
-    terminals,
-    coupled,
-    component,
-    references: railReferences,
-  })
+  const input = { terminals, coupled, component, references: railReferences }
+  let network: PackageNetwork
+  if (isDefault) network = buildDefaultPackageNetwork(input)
+  else network = buildPhysicalPackageNetwork({ ...input, dieRails, ballCounts })
   const elements = [
     ...network.elements,
     ...buildPackageCapacitances({
@@ -108,15 +124,19 @@ export function buildExtendedPackage({
       pins: metadata.pins,
       coupled,
       railReferences,
+      usePhysicalRails: !isDefault,
     }),
   ]
   const result = {
     dieNodes: network.dieSpiceNodes,
     elements,
+    network,
     data: metadata.packageData,
-    warnings: [PACKAGE_WARNING],
+    warnings: [packageWarning(dieRails)],
   }
   if (!coupled) return result
+  let pinWarning = PHYSICAL_PACKAGE_WARNING
+  if (isDefault) pinWarning = MERGED_PACKAGE_WARNING
   return {
     ...result,
     data: {
@@ -138,7 +158,7 @@ export function buildExtendedPackage({
     },
     warnings: [
       ...result.warnings,
-      COUPLED_PACKAGE_WARNING,
+      `${COUPLED_PACKAGE_WARNING} ${pinWarning}`,
       ...comparePinPackageTerms({ component, selected: coupled }),
       ...formatCapacitanceSignWarnings({
         selected: coupled,
@@ -147,6 +167,12 @@ export function buildExtendedPackage({
       }),
     ],
   }
+}
+
+/** The vendor package warning for the selected die rail connection. */
+export function packageWarning(dieRails: IbisPackageDieRails): string {
+  if (dieRails === "package") return PACKAGE_DIE_RAIL_WARNING
+  return PACKAGE_WARNING
 }
 
 export { PACKAGE_WARNING }
