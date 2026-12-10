@@ -22,7 +22,7 @@ import {
   spiceNumber,
   switchingWeights,
   validateIbisDefinitionSource
-} from "./chunk-M74AOCNJ.js";
+} from "./chunk-RWAYP2PW.js";
 
 // lib/general.ts
 function ibisTimeSeconds(value, allowZero = false) {
