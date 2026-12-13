@@ -123,9 +123,10 @@ export function switchingWeights(
   ].sort((a, b) => a - b)
   const { voltage: iv } = bufferTables(buffer, corner)
   const capacitance = cornerValue(buffer.capacitance, corner, "C_comp")
-  const voltages = waves.map((wave) =>
-    time.map((t) => interpolate(cornerTable(wave.data, corner, edge), t)),
-  )
+  const voltages = waves.map((wave) => {
+    const points = cornerTable(wave.data, corner, edge)
+    return time.map((t) => interpolate(points, t))
+  })
   return time.map((t, i) => {
     const currents = voltages.map((v) => ({
       pu: interpolate(iv.pu, v[i]),
