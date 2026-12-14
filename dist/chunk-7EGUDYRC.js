@@ -877,6 +877,43 @@ function validateIbisDefinitionSource(source) {
 
 // lib/load.ts
 var MAX_BYTES = 64 * 1024 * 1024;
+function extractZipMember(bytes, member) {
+  let archive;
+  try {
+    archive = unzipSync(bytes, {
+      filter: (entry) => entry.name === member && entry.originalSize <= MAX_BYTES
+    });
+  } catch (error) {
+    throw new IbisError(
+      "invalid_archive",
+      `Failed to read IBIS ZIP archive: ${error instanceof Error ? error.message : String(error)}`
+    );
+  }
+  if (!Object.hasOwn(archive, member))
+    throw new IbisError(
+      "missing_archive_member",
+      "Selected IBIS archive member is missing or exceeds 64 MiB"
+    );
+  const extracted = archive[member];
+  if (extracted.byteLength > MAX_BYTES)
+    throw new IbisError(
+      "source_too_large",
+      "Extracted IBIS archive member exceeds 64 MiB"
+    );
+  return extracted;
+}
+function decodeUtf8Ibis(bytes) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes
+    );
+  } catch {
+    throw new IbisError(
+      "invalid_ibis",
+      "IBIS source bytes are not valid UTF-8 text"
+    );
+  }
+}
 async function loadIbisSource(config, fetcher = fetch) {
   if (Boolean(config.source) === Boolean(config.sourceUrl))
     throw new IbisError(
@@ -884,6 +921,13 @@ async function loadIbisSource(config, fetcher = fetch) {
       "Provide exactly one of source or sourceUrl"
     );
   if (config.source) {
+    if (config.archivePath)
+      throw new IbisError(
+        "invalid_source",
+        "Inline IBIS text cannot select a ZIP archive member"
+      );
+    if (new TextEncoder().encode(config.source).byteLength > MAX_BYTES)
+      throw new IbisError("source_too_large", "IBIS text exceeds 64 MiB");
     if (config.sha256 && sourceHash(config.source) !== config.sha256.toLowerCase())
       throw new IbisError(
         "hash_mismatch",
@@ -920,15 +964,7 @@ async function loadIbisSource(config, fetcher = fetch) {
         "missing_archive_path",
         "ZIP sources require an explicit archivePath"
       );
-    const archive = unzipSync(bytes, {
-      filter: (entry) => entry.name === config.archivePath && entry.originalSize <= MAX_BYTES
-    });
-    sourceBytes = archive[config.archivePath];
-    if (!sourceBytes)
-      throw new IbisError(
-        "missing_archive_member",
-        "Selected IBIS archive member is missing or exceeds 64 MiB"
-      );
+    sourceBytes = extractZipMember(bytes, config.archivePath);
   } else if (config.archivePath)
     throw new IbisError(
       "invalid_archive",
@@ -939,7 +975,7 @@ async function loadIbisSource(config, fetcher = fetch) {
       "hash_mismatch",
       "Downloaded IBIS file does not match sha256"
     );
-  return new TextDecoder("utf-8", { fatal: true }).decode(sourceBytes);
+  return decodeUtf8Ibis(sourceBytes);
 }
 async function resolveIbisModel(config, fetcher) {
   const source = await loadIbisSource(config, fetcher);
@@ -961,7 +997,9 @@ function createIbisModelResolver(fetcher = fetch) {
     if (!pending) {
       pending = loadIbisSource(config, fetcher);
       sources.set(key, pending);
-      pending.catch(() => sources.delete(key));
+      pending.catch(() => {
+        if (sources.get(key) === pending) sources.delete(key);
+      });
     }
     const source = await pending;
     return {
@@ -993,13 +1031,10 @@ async function loadIbisDefinitionSource(source, options = {}) {
   const isZip = bytes[0] === 80 && bytes[1] === 75;
   if (isZip) {
     if (!source.archive?.member) throw new IbisError("missing_archive_path", "ZIP sources require an explicit archive.member");
-    const selected = source.archive.member;
-    const archive = unzipSync(bytes, { filter: (entry) => entry.name === selected && entry.originalSize <= MAX_BYTES });
-    bytes = archive[selected];
-    if (!bytes) throw new IbisError("missing_archive_member", "IBIS archive member is missing or exceeds 64 MiB");
+    bytes = extractZipMember(bytes, source.archive.member);
     if (source.archive.memberSha256 && sourceHash(bytes) !== source.archive.memberSha256.toLowerCase()) throw new IbisError("member_hash_mismatch", "Extracted archive member does not match SHA-256");
   } else if (source.archive) throw new IbisError("invalid_archive", "archive was provided for a non-ZIP source");
-  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  return decodeUtf8Ibis(bytes);
 }
 
 export {

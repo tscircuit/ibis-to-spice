@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import {
   resolveIbisModel
-} from "./chunk-M74AOCNJ.js";
+} from "./chunk-7EGUDYRC.js";
 
 // lib/cli.ts
 import { readFile, writeFile } from "fs/promises";
