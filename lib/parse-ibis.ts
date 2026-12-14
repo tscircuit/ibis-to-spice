@@ -30,6 +30,7 @@ export function ibisNumber(token: string): number | null {
     T: 1e12,
     G: 1e9,
     M: 1e6,
+    K: 1e3,
     k: 1e3,
     m: 1e-3,
     u: 1e-6,
@@ -38,13 +39,16 @@ export function ibisNumber(token: string): number | null {
     f: 1e-15,
   }
   const suffix = match[2]
-  if (!/^[TGMkmunpf]?(?:V|A|[Oo]hms?|F|H|s)?$/.test(suffix))
+  const suffixMatch = suffix.match(
+    /^([TGMKkmunpf])?(?:[VvAaHhSs]|[Oo][Hh][Mm][Ss]?|F)?$/,
+  )
+  if (!suffixMatch)
     throw new IbisError(
       "invalid_number",
       `Unsupported IBIS numeric suffix: ${token}`,
     )
   // Units such as V, A, ohms, F, H and s may follow a scale prefix.
-  const factor = scales[suffix[0]] ?? 1
+  const factor = suffixMatch[1] ? scales[suffixMatch[1]] : 1
   const value = Number(match[1]) * factor
   if (!Number.isFinite(value))
     throw new IbisError("invalid_number", `Non-finite IBIS value: ${token}`)
@@ -233,7 +237,14 @@ function parseBuffer(name: string, text: string): IbisBuffer {
         "l_dut",
         "c_dut",
       ]) {
-        if (fields[field] && ibisNumber(fields[field][0]) !== 0)
+        if (!fields[field]) continue
+        if (!fields[field][0])
+          throw new IbisError(
+            "invalid_fixture",
+            `${name}: missing ${field} value`,
+          )
+        const value = ibisNumber(fields[field][0])
+        if (value !== null && value !== 0)
           throw new IbisError(
             "unsupported_fixture",
             `${name}: nonzero ${field} is not supported`,
