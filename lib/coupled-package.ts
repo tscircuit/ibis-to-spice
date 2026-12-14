@@ -1,5 +1,7 @@
 import type { IbisComponent, IbisDocument } from "./types"
 import { IbisError } from "./parse-ibis"
+import type { Matrix } from "./package-model"
+import { reduceLosslessMatrixBalls } from "./lossless-package-inductance"
 import {
   type ReducedPackageMatrices,
   reducePackageMatrices,
@@ -155,61 +157,142 @@ export function comparePinPackageTerms({
   return differences
 }
 
+/** One SPICE card of a coupled package and the matrix pin indexes it belongs to. */
+export interface CoupledPackageStamp {
+  card: string
+  pins: number[]
+}
+
 /**
  * Board-to-die currents define the signs of R and mutual L. Self resistors plus
  * CCVS terms realize the entire R matrix; signed K realizes L. Maxwell C is split
  * equally at board/die ends as one lumped pi section, relative to ideal die ground.
+ * `ballCounts[i]` is the number of identical balls matrix pin i stands for.
  */
-export function buildCoupledPackageSpiceElements({
-  matrices,
-  terminals,
-  die,
-  ground,
-}: {
+export function buildCoupledPackageSpiceElements(
+  args: CoupledPackageStampInput,
+): string[] {
+  return buildCoupledPackageStamps(args).map((stamp) => stamp.card)
+}
+
+/** Matrices, board and die nodes, shunt reference and ball counts of a coupled package. */
+export interface CoupledPackageStampInput {
   matrices: Pick<ReducedPackageMatrices, "R" | "L" | "C">
   terminals: string[]
   die: string[]
   ground: string
-}): string[] {
-  const elements: string[] = []
+  ballCounts?: number[]
+}
+
+/** Coupled package cards tagged with the matrix pins they belong to. */
+export function buildCoupledPackageStamps({
+  matrices,
+  terminals,
+  die,
+  ground,
+  ballCounts = [],
+  L = reduceLosslessMatrixBalls({ matrices, ballCounts }),
+}: CoupledPackageStampInput & { L?: Matrix }): CoupledPackageStamp[] {
+  const stamps: CoupledPackageStamp[] = []
   for (let i = 0; i < terminals.length; i++) {
+    const own = (card: string) => stamps.push({ card, pins: [i] })
     let node = `PKGS${i}`
-    elements.push(`VPKGS${i} ${terminals[i]} ${node} 0`)
+    const hasSeriesImpedance = matrices.R[i][i] > 0 || L[i][i] > 0
+    if (hasSeriesImpedance) own(`VPKGS${i} ${terminals[i]} ${node} 0`)
+    else if (matrices.L[i][i] === 0 && terminals[i] !== die[i])
+      own(`VPKGS${i} ${terminals[i]} ${die[i]} 0`)
     if (matrices.R[i][i] > 0) {
-      elements.push(`RPKG${i} ${node} PKGR${i} ${matrices.R[i][i]}`)
+      own(`RPKG${i} ${node} PKGR${i} ${matrices.R[i][i]}`)
       node = `PKGR${i}`
     }
     for (let j = 0; j < terminals.length; j++) {
       if (i === j || matrices.R[i][j] === 0) continue
       const next = `PKGR${i}_${j}`
-      elements.push(
-        `HPKG${i}_${j} ${node} ${next} VPKGS${j} ${matrices.R[i][j]}`,
-      )
+      stamps.push({
+        card: `HPKG${i}_${j} ${node} ${next} VPKGS${j} ${matrices.R[i][j]}`,
+        pins: [i, j],
+      })
       node = next
     }
-    elements.push(`LPKG${i} ${node} ${die[i]} ${matrices.L[i][i]}`)
+    if (L[i][i] > 0) own(`LPKG${i} ${node} ${die[i]} ${L[i][i]}`)
+    else if (hasSeriesImpedance) own(`VPKGL${i} ${node} ${die[i]} 0`)
     const shuntCapacitanceFarads = sumReferenceCapacitance(matrices.C[i])
     if (shuntCapacitanceFarads > 0) {
       const halfShuntCapacitanceFarads =
         shuntCapacitanceFarads / PI_SECTION_SHUNT_COUNT
-      elements.push(
-        `CPKG${i}a ${terminals[i]} ${ground} ${halfShuntCapacitanceFarads}`,
-        `CPKG${i}b ${die[i]} ${ground} ${halfShuntCapacitanceFarads}`,
-      )
+      own(`CPKG${i}a ${terminals[i]} ${ground} ${halfShuntCapacitanceFarads}`)
+      own(`CPKG${i}b ${die[i]} ${ground} ${halfShuntCapacitanceFarads}`)
     }
+    for (const card of parallelBallCards({
+      index: i,
+      matrices,
+      terminal: terminals[i],
+      die: die[i],
+      ground,
+      ballCount: ballCounts[i] || 1,
+    }))
+      own(card)
     for (let j = i + 1; j < terminals.length; j++) {
-      const coupling =
-        matrices.L[i][j] / Math.sqrt(matrices.L[i][i] * matrices.L[j][j])
-      if (coupling !== 0)
-        elements.push(`KPKG${i}_${j} LPKG${i} LPKG${j} ${coupling}`)
+      if (L[i][j] !== 0) {
+        const coupling = L[i][j] / Math.sqrt(L[i][i] * L[j][j])
+        stamps.push({
+          card: `KPKG${i}_${j} LPKG${i} LPKG${j} ${coupling}`,
+          pins: [i, j],
+        })
+      }
       const halfMutualCapacitanceFarads =
         -matrices.C[i][j] / PI_SECTION_SHUNT_COUNT
       if (!(halfMutualCapacitanceFarads > 0)) continue
-      elements.push(
-        `CPKG${i}_${j}a ${terminals[i]} ${terminals[j]} ${halfMutualCapacitanceFarads}`,
-        `CPKG${i}_${j}b ${die[i]} ${die[j]} ${halfMutualCapacitanceFarads}`,
+      stamps.push(
+        {
+          card: `CPKG${i}_${j}a ${terminals[i]} ${terminals[j]} ${halfMutualCapacitanceFarads}`,
+          pins: [i, j],
+        },
+        {
+          card: `CPKG${i}_${j}b ${die[i]} ${die[j]} ${halfMutualCapacitanceFarads}`,
+          pins: [i, j],
+        },
       )
     }
   }
-  return elements
+  return stamps
+}
+
+/** Emit extra-ball shunts and the series sibling of a resistive matrix pin. */
+function parallelBallCards({
+  index,
+  matrices,
+  terminal,
+  die,
+  ground,
+  ballCount,
+}: {
+  index: number
+  matrices: Pick<ReducedPackageMatrices, "R" | "L" | "C">
+  terminal: string
+  die: string
+  ground: string
+  ballCount: number
+}): string[] {
+  const siblings = ballCount - 1
+  if (siblings === 0) return []
+  const resistanceOhms = matrices.R[index][index] / siblings
+  const inductanceHenries = matrices.L[index][index] / siblings
+  const cards: string[] = []
+  if (resistanceOhms > 0) {
+    let next = die
+    if (inductanceHenries > 0) next = `PKGB${index}`
+    cards.push(`RPKGB${index} ${terminal} ${next} ${resistanceOhms}`)
+    if (inductanceHenries > 0)
+      cards.push(`LPKGB${index} ${next} ${die} ${inductanceHenries}`)
+  }
+  const halfShuntCapacitanceFarads =
+    (sumReferenceCapacitance(matrices.C[index]) * siblings) /
+    PI_SECTION_SHUNT_COUNT
+  if (halfShuntCapacitanceFarads > 0)
+    cards.push(
+      `CPKGB${index}a ${terminal} ${ground} ${halfShuntCapacitanceFarads}`,
+      `CPKGB${index}b ${die} ${ground} ${halfShuntCapacitanceFarads}`,
+    )
+  return cards
 }

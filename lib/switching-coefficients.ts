@@ -1,8 +1,10 @@
+import { captureEdge } from "./capture-edge"
 import { switchingWeights } from "./convert"
 import type { LogicalSchedule } from "./general"
 import { IbisError } from "./parse-ibis"
 import {
   findWaveformTailTruncation,
+  hasIdlePrefix,
   STEADY_STATE_TOLERANCE,
   type SwitchingCoefficientSamples,
   type WaveformEdge,
@@ -17,37 +19,6 @@ const HOLD_STEP_GAP_FRACTION = 0.5
 interface ScheduledSwitchingCoefficients {
   samples: SwitchingCoefficientSamples
   tails: WaveformTailTruncation[]
-}
-
-/** Append one measured edge and interpolate a final sample if the capture ends between knots. */
-function captureEdge({
-  coefficients,
-  start,
-  stop,
-}: {
-  coefficients: SwitchingCoefficientSamples
-  start: number
-  stop: number
-}): SwitchingCoefficientSamples {
-  const points: SwitchingCoefficientSamples = []
-  for (const [index, [time, ku, kd]] of coefficients.entries()) {
-    const absolute = start + time
-    if (absolute > stop) {
-      if (points.at(-1)?.[0] !== stop && index > 0) {
-        const [previousTime, previousKu, previousKd] = coefficients[index - 1]
-        const fraction = (stop - start - previousTime) / (time - previousTime)
-        points.push([
-          stop,
-          previousKu + fraction * (ku - previousKu),
-          previousKd + fraction * (kd - previousKd),
-        ])
-      }
-      break
-    }
-    // Multiple relative times can round to the same absolute time.
-    if (points.at(-1)?.[0] !== absolute) points.push([absolute, ku, kd])
-  }
-  return points
 }
 
 /** Reuse measured coefficients and trim individual edges only when a settled tail overlaps. */
@@ -67,6 +38,7 @@ export function scheduleSwitchingCoefficients({
     [0, schedule.initialState, 1 - schedule.initialState],
   ]
   const tails: WaveformTailTruncation[] = []
+  let pendingTail: WaveformTailTruncation | undefined
   const edgeSamples = new Map<WaveformEdge, SwitchingCoefficientSamples>()
   for (const [index, transition] of schedule.transitions.entries()) {
     const edge = transition.state === 1 ? "rising" : "falling"
@@ -85,6 +57,32 @@ export function scheduleSwitchingCoefficients({
       throw new IbisError(
         "unsupported_waveforms",
         "Switching waveform must start at zero relative time",
+      )
+    }
+    const last = samples[samples.length - 1]
+    const previousTail = pendingTail
+    pendingTail = undefined
+    if (previousTail) {
+      const overlap = last[0] - transition.time
+      if (
+        last[0] >= (schedule.transitions[index + 1]?.time ?? Infinity) ||
+        !hasIdlePrefix({
+          buffer,
+          corner,
+          edge,
+          coefficients,
+          previous: last,
+          overlap,
+        })
+      ) {
+        throw new IbisError(
+          "overlapping_edges",
+          `${buffer.name}: actual ${previousTail.edge} transition has not settled before the next edge becomes active`,
+        )
+      }
+      previousTail.maxLeadingOverlapSeconds = Math.max(
+        previousTail.maxLeadingOverlapSeconds ?? 0,
+        overlap,
       )
     }
     const nextTime = schedule.transitions[index + 1]?.time
@@ -107,16 +105,27 @@ export function scheduleSwitchingCoefficients({
         })
         if (tail) tails.push(tail)
       }
-      if (!tail || transition.time + tail.cutoffTimeSeconds > nextTime) {
+      if (!tail) {
         throw new IbisError(
           "overlapping_edges",
           `${buffer.name}: actual ${edge} transition has not settled before the next edge (1% fixture swing and 0.01 switching-coefficient tolerances); active-transition interruption is unsupported`,
         )
       }
       const cutoffTime = tail.cutoffTimeSeconds
+      if (transition.time + cutoffTime > nextTime) pendingTail = tail
       coefficients = coefficients.filter(([time]) => time <= cutoffTime)
     }
-    const last = samples[samples.length - 1]
+    // Keep the previous cutoff as the join. Clipping after captureEdge
+    // preserves interpolation at a stop between the two measured knots.
+    if (previousTail) {
+      const points = captureEdge({
+        coefficients,
+        start: transition.time,
+        stop: schedule.duration,
+      })
+      for (const point of points) if (point[0] > last[0]) samples.push(point)
+      continue
+    }
     const stitchError = Math.max(
       Math.abs(coefficients[0][1] - last[1]),
       Math.abs(coefficients[0][2] - last[2]),
