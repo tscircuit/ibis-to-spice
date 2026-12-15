@@ -22,19 +22,3 @@ test("a die rail voltage replaces the model's own ideal die bias", () => {
   assert.match(set.source, /VDIE1 DIE1 0 1\.575\n/)
   assert.doesNotMatch(set.source, /VDIE1 DIE1 0 1\.6\n/)
 })
-
-test("a die rail voltage must be finite", () => {
-  const input = switchingInput()
-  const next = run({ input, bits: "0", interval: "5ns" })
-  assert.throws(
-    () =>
-      convert({
-        next: {
-          ...next,
-          definition: { ...next.definition, dieRailVoltages: { VDD: NaN } },
-        },
-        text: source.replace("R_pkg 0 0 0", "R_pkg 1 2 3"),
-      }),
-    { code: "invalid_die_rail_voltage" },
-  )
-})

@@ -428,7 +428,11 @@ export function convertIbisModelToSpice(
   rails.forEach((port, i) => {
     mapping[`REF${i}`] = port
   })
-  const railOptions = resolvePackageRailOptions({ definition, packageData })
+  const railOptions = resolvePackageRailOptions({
+    definition,
+    packageData,
+    railPorts: rails,
+  })
   const usesExtendedPackage =
     definition.packagePolicy === "vendor" &&
     (!railOptions.isDefault || !usesSignalSeriesOnly(packageData))
@@ -437,7 +441,7 @@ export function convertIbisModelToSpice(
     ? { ...metadata, packagePolicy: "omit", omissions: [PACKAGE_OMISSION] }
     : metadata
   const identity: unknown[] = [identityMetadata, schedules, duration]
-  if (railOptions.isDefault === false) identity.push(railOptions.identity)
+  if (railOptions.identity) identity.push(railOptions.identity)
   const name = `IBIS_${sourceHash(JSON.stringify(identity)).slice(0, 20)}`
   let extendedPackage: ReturnType<typeof buildExtendedPackage> | undefined
   if (usesExtendedPackage) {

@@ -668,7 +668,7 @@ function resolveRailReferences({
           corner,
           "external reference"
         );
-      if (port in dieRailVoltages) voltageVolts = dieRailVoltages[port];
+      if (Object.hasOwn(dieRailVoltages, port)) voltageVolts = dieRailVoltages[port];
       const previous = rails.get(port);
       if (previous?.voltageVolts !== void 0 && voltageVolts !== void 0 && Math.abs(previous.voltageVolts - voltageVolts) > DIE_VOLTAGE_TOLERANCE_VOLTS) {
         throw new IbisError(
@@ -1241,7 +1241,8 @@ function describePhysicalBranch({
 // lib/package-rail-options.ts
 function resolvePackageRailOptions({
   definition,
-  packageData
+  packageData,
+  railPorts
 }) {
   const dieRails = definition.packageDieRails || "ideal-bias";
   if (dieRails !== "ideal-bias" && dieRails !== "package")
@@ -1269,21 +1270,40 @@ function resolvePackageRailOptions({
       );
   }
   const dieRailVoltages = definition.dieRailVoltages || {};
-  for (const [port, volts] of Object.entries(dieRailVoltages)) {
+  const voltageEntries = Object.entries(dieRailVoltages).sort(
+    ([a], [b]) => a.localeCompare(b)
+  );
+  for (const [port, volts] of voltageEntries) {
     if (!Number.isFinite(volts))
       throw new IbisError(
         "invalid_die_rail_voltage",
         `${port}: die rail voltage must be a finite number, not ${volts}`
       );
+    if (!railPorts.includes(port))
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages apply to reference rail ports`
+      );
+    if (dieRails === "package")
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages need packageDieRails "ideal-bias"`
+      );
   }
   const isDefault = dieRails === "ideal-bias" && entries.length === 0;
-  return {
+  const result = {
     dieRails,
     ballCounts,
     dieRailVoltages,
-    isDefault,
-    identity: { dieRails, ballCounts: entries }
+    isDefault
   };
+  if (isDefault && voltageEntries.length === 0) return result;
+  result.identity = {
+    dieRails,
+    ballCounts: entries,
+    dieRailVoltages: voltageEntries
+  };
+  return result;
 }
 
 // lib/switching-tail.ts
@@ -1884,11 +1904,15 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
   rails.forEach((port, i) => {
     mapping[`REF${i}`] = port;
   });
-  const railOptions = resolvePackageRailOptions({ definition, packageData });
+  const railOptions = resolvePackageRailOptions({
+    definition,
+    packageData,
+    railPorts: rails
+  });
   const usesExtendedPackage = definition.packagePolicy === "vendor" && (!railOptions.isDefault || !usesSignalSeriesOnly(packageData));
   const identityMetadata = usesExtendedPackage ? { ...metadata, packagePolicy: "omit", omissions: [PACKAGE_OMISSION] } : metadata;
   const identity = [identityMetadata, schedules, duration];
-  if (railOptions.isDefault === false) identity.push(railOptions.identity);
+  if (railOptions.identity) identity.push(railOptions.identity);
   const name = `IBIS_${sourceHash(JSON.stringify(identity)).slice(0, 20)}`;
   let extendedPackage;
   if (usesExtendedPackage) {

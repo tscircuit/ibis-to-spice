@@ -10,21 +10,29 @@ export interface PackageRailOptions {
   dieRails: IbisPackageDieRails
   ballCounts: Record<string, number>
   dieRailVoltages: Record<string, number>
-  /** True when the options leave the output byte-identical to a definition without them. */
+  /** True when the options keep the default package network. */
   isDefault: boolean
-  identity: { dieRails: IbisPackageDieRails; ballCounts: Array<[string, number]> }
+  /** Present when the options change the output; part of the subcircuit name. */
+  identity?: {
+    dieRails: IbisPackageDieRails
+    ballCounts: Array<[string, number]>
+    dieRailVoltages: Array<[string, number]>
+  }
 }
 
 /**
- * Check packageDieRails and packageBallCounts. A ball count must be a positive
- * integer on a mapped rail pin.
+ * Check packageDieRails, packageBallCounts and dieRailVoltages. A ball count
+ * must be a positive integer on a mapped rail pin. A die rail voltage must be
+ * finite, on a reference rail port, and needs ideal die biases.
  */
 export function resolvePackageRailOptions({
   definition,
   packageData,
+  railPorts,
 }: {
   definition: IbisModelDefinition
   packageData: IbisConversionMetadata["packageData"]
+  railPorts: string[]
 }): PackageRailOptions {
   const dieRails = definition.packageDieRails || "ideal-bias"
   if (dieRails !== "ideal-bias" && dieRails !== "package")
@@ -52,19 +60,38 @@ export function resolvePackageRailOptions({
       )
   }
   const dieRailVoltages = definition.dieRailVoltages || {}
-  for (const [port, volts] of Object.entries(dieRailVoltages)) {
+  const voltageEntries = Object.entries(dieRailVoltages).sort(([a], [b]) =>
+    a.localeCompare(b),
+  )
+  for (const [port, volts] of voltageEntries) {
     if (!Number.isFinite(volts))
       throw new IbisError(
         "invalid_die_rail_voltage",
         `${port}: die rail voltage must be a finite number, not ${volts}`,
       )
+    if (!railPorts.includes(port))
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages apply to reference rail ports`,
+      )
+    if (dieRails === "package")
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages need packageDieRails "ideal-bias"`,
+      )
   }
   const isDefault = dieRails === "ideal-bias" && entries.length === 0
-  return {
+  const result: PackageRailOptions = {
     dieRails,
     ballCounts,
     dieRailVoltages,
     isDefault,
-    identity: { dieRails, ballCounts: entries },
   }
+  if (isDefault && voltageEntries.length === 0) return result
+  result.identity = {
+    dieRails,
+    ballCounts: entries,
+    dieRailVoltages: voltageEntries,
+  }
+  return result
 }

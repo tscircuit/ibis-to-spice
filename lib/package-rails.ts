@@ -44,7 +44,7 @@ export function resolveRailReferences({
           corner,
           "external reference",
         )
-      if (port in dieRailVoltages) voltageVolts = dieRailVoltages[port]
+      if (Object.hasOwn(dieRailVoltages, port)) voltageVolts = dieRailVoltages[port]
       const previous = rails.get(port)
       if (
         previous?.voltageVolts !== undefined &&
