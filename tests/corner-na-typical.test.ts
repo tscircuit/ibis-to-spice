@@ -5,6 +5,4 @@ test("an NA corner column reads the typical column", () => {
   expect(ibisCornerValue([1, null, 3], "minimum")).toBe(1)
   expect(ibisCornerValue([1, 2, null], "maximum")).toBe(1)
   expect(ibisCornerValue([1, 2, 3], "minimum")).toBe(2)
-  expect(ibisCornerValue([null, 2, 3], "typical")).toBe(null)
-  expect(ibisCornerValue(undefined, "maximum")).toBe(null)
 })

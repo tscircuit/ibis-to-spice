@@ -4,7 +4,7 @@ export * from "./convert"
 export * from "./load"
 export * from "./general"
 export * from "./references"
-export { ibisCornerValue } from "./corner-column"
+export { ibisCornerValue } from "./ibis-corner-value"
 export {
   resolveCoupledPackage,
   formatCapacitanceSignWarnings,

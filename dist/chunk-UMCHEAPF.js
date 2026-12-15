@@ -1,4 +1,4 @@
-// lib/corner-column.ts
+// lib/ibis-corner-value.ts
 var COLUMN = { typical: 0, minimum: 1, maximum: 2 };
 function ibisCornerValue(values, corner) {
   const value = values?.[COLUMN[corner]];

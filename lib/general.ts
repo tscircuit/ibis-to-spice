@@ -1,4 +1,3 @@
-import { ibisCornerValue } from "./corner-column"
 import {
   buildExtendedPackage,
   PACKAGE_OMISSION,
@@ -19,6 +18,7 @@ import {
   sourceHash,
   spiceNumber,
 } from "./convert"
+import { ibisCornerValue } from "./ibis-corner-value"
 import { IbisError, parseIbis } from "./parse-ibis"
 import { IBIS_REFERENCE_ERROR_CODES, resolveIbisReferences } from "./references"
 import { validateIbisDefinitionSource } from "./validate-source"

@@ -1,6 +1,6 @@
-import { ibisCornerValue } from "./corner-column"
 import { sha256 } from "@noble/hashes/sha256"
 import { bytesToHex } from "@noble/hashes/utils"
+import { ibisCornerValue } from "./ibis-corner-value"
 import { cornerValue, IbisError, parseIbis } from "./parse-ibis"
 import { resolveIbisReferenceVoltages } from "./references"
 import type {

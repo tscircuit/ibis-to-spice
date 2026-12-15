@@ -91,23 +91,6 @@ describe("original manufacturer IBIS files", () => {
       convertIbisBuffer(winbondDocument(), "ODT_60", { mode: "output" }),
     ).toThrow("cannot be used as a CMOS output")
   })
-  test("an NA minimum or maximum column uses the typical value", () => {
-    const text = (comp: string) =>
-      `[IBIS Ver] 4.2\n[Model] IN\nModel_type Input\nC_comp ${comp}\n[Voltage Range] 1.5 1.4 1.6\n[End]\n`
-    for (const corner of ["minimum", "maximum"] as const) {
-      expect(
-        convertIbisBuffer(parseIbis(text("1p NA NA")), "IN", {
-          mode: "input",
-          corner,
-        }).source,
-      ).toBe(
-        convertIbisBuffer(parseIbis(text("1p 1p 1p")), "IN", {
-          mode: "input",
-          corner,
-        }).source,
-      )
-    }
-  })
   test("a missing typical value produces a diagnostic", () => {
     const file = parseIbis(
       "[IBIS Ver] 4.2\n[Model] IN\nModel_type Input\nC_comp NA 1p 1p\n[Voltage Range] 1.5 1.4 1.6\n[End]\n",

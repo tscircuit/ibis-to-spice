@@ -1,5 +1,5 @@
-import { ibisCornerValue } from "./corner-column"
 import { lines, sections, type Section } from "./ibis-sections"
+import { ibisCornerValue } from "./ibis-corner-value"
 import { parsePackageModel } from "./package-model"
 import type {
   IbisBuffer,
