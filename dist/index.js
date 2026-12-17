@@ -9,6 +9,7 @@ import {
   convertIbisComponentToSpice,
   cornerValue,
   createIbisModelResolver,
+  ibisCornerValue,
   ibisNumber,
   interpolate,
   loadIbisDefinitionSource,
@@ -22,7 +23,7 @@ import {
   spiceNumber,
   switchingWeights,
   validateIbisDefinitionSource
-} from "./chunk-SZQNI24S.js";
+} from "./chunk-F5XAREYF.js";
 
 // lib/lossless-package-inductance.ts
 function withParallelUncoupledInductor({
@@ -1802,7 +1803,10 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
     for (const pair of component.differentialPins.filter(
       (pair2) => pair2.pin === physicalPin || pair2.invertedPin === physicalPin
     )) {
-      const delay = pair.delay[{ typical: 0, minimum: 1, maximum: 2 }[definition.corner]];
+      const delay = ibisCornerValue({
+        values: pair.delay,
+        corner: definition.corner
+      });
       if (delay !== null && delay !== 0)
         throw new IbisError(
           "unsupported_diff_delay",
@@ -1845,15 +1849,16 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
   }
   const rails = [...railPorts].sort();
   const omissions = definition.packagePolicy === "omit" ? [PACKAGE_OMISSION] : [];
-  const cornerIndex = { typical: 0, minimum: 1, maximum: 2 }[definition.corner];
   const packageData = {
     coupledModel: component.coupledPackage,
     mappedPins: mapped.filter(([, port]) => rails.includes(port) || signalPorts.has(port)).map(([physicalPin, port]) => {
       const pin = component.pins[physicalPin];
       const value = (field) => {
         if (pin[field] !== void 0) return pin[field];
-        const selected = component.package[field]?.[cornerIndex];
-        return selected === void 0 ? null : selected;
+        return ibisCornerValue({
+          values: component.package[field],
+          corner: definition.corner
+        });
       };
       return {
         physicalPin,
@@ -1996,6 +2001,7 @@ export {
   cornerValue,
   createIbisModelResolver,
   formatCapacitanceSignWarnings,
+  ibisCornerValue,
   ibisNumber,
   ibisTimeSeconds,
   interpolate,

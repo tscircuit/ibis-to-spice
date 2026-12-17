@@ -1,4 +1,5 @@
 import { lines, sections, type Section } from "./ibis-sections"
+import { ibisCornerValue } from "./ibis-corner-value"
 import { parsePackageModel } from "./package-model"
 import type {
   IbisBuffer,
@@ -58,9 +59,9 @@ export function cornerValue(
   corner: "typical" | "minimum" | "maximum",
   field: string,
 ): number {
-  const value = values?.[{ typical: 0, minimum: 1, maximum: 2 }[corner]]
-  if (value === null || value === undefined)
-    throw new IbisError("missing_corner", `${field} has no ${corner} value`)
+  const value = ibisCornerValue({ values, corner })
+  if (value === null)
+    throw new IbisError("missing_corner", `${field} has no typical value`)
   return value
 }
 

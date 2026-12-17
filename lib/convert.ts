@@ -1,5 +1,6 @@
 import { sha256 } from "@noble/hashes/sha256"
 import { bytesToHex } from "@noble/hashes/utils"
+import { ibisCornerValue } from "./ibis-corner-value"
 import { cornerValue, IbisError, parseIbis } from "./parse-ibis"
 import { resolveIbisReferenceVoltages } from "./references"
 import type {
@@ -62,8 +63,7 @@ function cornerTable(
 export function bufferTables(buffer: IbisBuffer, corner: IbisCorner) {
   const { pullup, pulldown, powerClamp, groundClamp } =
     resolveIbisReferenceVoltages({ buffer, corner })
-  const vdd =
-    buffer.voltage?.[{ typical: 0, minimum: 1, maximum: 2 }[corner]] ?? undefined
+  const vdd = ibisCornerValue({ values: buffer.voltage, corner }) ?? undefined
   const refs = {
     pu: pullup,
     pd: pulldown,

@@ -18,6 +18,7 @@ import {
   sourceHash,
   spiceNumber,
 } from "./convert"
+import { ibisCornerValue } from "./ibis-corner-value"
 import { IbisError, parseIbis } from "./parse-ibis"
 import { IBIS_REFERENCE_ERROR_CODES, resolveIbisReferences } from "./references"
 import { validateIbisDefinitionSource } from "./validate-source"
@@ -329,8 +330,10 @@ export function convertIbisModelToSpice(
     for (const pair of component.differentialPins.filter(
       (pair) => pair.pin === physicalPin || pair.invertedPin === physicalPin,
     )) {
-      const delay =
-        pair.delay[{ typical: 0, minimum: 1, maximum: 2 }[definition.corner]]
+      const delay = ibisCornerValue({
+        values: pair.delay,
+        corner: definition.corner,
+      })
       if (delay !== null && delay !== 0)
         throw new IbisError(
           "unsupported_diff_delay",
@@ -383,7 +386,6 @@ export function convertIbisModelToSpice(
   const rails = [...railPorts].sort()
   const omissions =
     definition.packagePolicy === "omit" ? [PACKAGE_OMISSION] : []
-  const cornerIndex = { typical: 0, minimum: 1, maximum: 2 }[definition.corner]
   const packageData: IbisConversionMetadata["packageData"] = {
     coupledModel: component.coupledPackage,
     mappedPins: mapped
@@ -392,8 +394,10 @@ export function convertIbisModelToSpice(
         const pin = component.pins[physicalPin]
         const value = (field: "resistance" | "inductance" | "capacitance") => {
           if (pin[field] !== undefined) return pin[field]
-          const selected = component.package[field]?.[cornerIndex]
-          return selected === undefined ? null : selected
+          return ibisCornerValue({
+            values: component.package[field],
+            corner: definition.corner,
+          })
         }
         return {
           physicalPin,
