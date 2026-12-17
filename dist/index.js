@@ -1242,7 +1242,7 @@ function describePhysicalBranch({
 function resolvePackageRailOptions({
   definition,
   packageData,
-  railPorts
+  bufferReferencePorts
 }) {
   const dieRails = definition.packageDieRails || "ideal-bias";
   if (dieRails !== "ideal-bias" && dieRails !== "package")
@@ -1279,10 +1279,15 @@ function resolvePackageRailOptions({
         "invalid_die_rail_voltage",
         `${port}: die rail voltage must be a finite number, not ${volts}`
       );
-    if (!railPorts.includes(port))
+    if (!bufferReferencePorts.includes(port))
       throw new IbisError(
         "invalid_die_rail_voltage",
-        `${port}: die rail voltages apply to reference rail ports`
+        `${port}: die rail voltages apply to ports a buffer uses as a reference`
+      );
+    if (definition.packagePolicy !== "vendor")
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages need packagePolicy "vendor"`
       );
     if (dieRails === "package")
       throw new IbisError(
@@ -1298,11 +1303,9 @@ function resolvePackageRailOptions({
     isDefault
   };
   if (isDefault && voltageEntries.length === 0) return result;
-  result.identity = {
-    dieRails,
-    ballCounts: entries,
-    dieRailVoltages: voltageEntries
-  };
+  result.identity = { dieRails, ballCounts: entries };
+  if (voltageEntries.length > 0)
+    result.identity.dieRailVoltages = voltageEntries;
   return result;
 }
 
@@ -1854,7 +1857,10 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
       stimulusHash: schedule?.sha256
     });
   }
-  const railPorts = new Set(pins.flatMap((pin) => Object.values(pin.references)));
+  const bufferReferencePorts = [
+    ...new Set(pins.flatMap((pin) => Object.values(pin.references)))
+  ].sort();
+  const railPorts = new Set(bufferReferencePorts);
   if (definition.packagePolicy === "vendor" && (definition.packageDieRails === "package" || Object.keys(definition.packageBallCounts || {}).length > 0)) {
     for (const [pin, port] of mapped) {
       const model = component.pins[pin].model.toLowerCase();
@@ -1907,7 +1913,7 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
   const railOptions = resolvePackageRailOptions({
     definition,
     packageData,
-    railPorts: rails
+    bufferReferencePorts
   });
   const usesExtendedPackage = definition.packagePolicy === "vendor" && (!railOptions.isDefault || !usesSignalSeriesOnly(packageData));
   const identityMetadata = usesExtendedPackage ? { ...metadata, packagePolicy: "omit", omissions: [PACKAGE_OMISSION] } : metadata;

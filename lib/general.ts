@@ -369,7 +369,10 @@ export function convertIbisModelToSpice(
       stimulusHash: schedule?.sha256,
     })
   }
-  const railPorts = new Set(pins.flatMap((pin) => Object.values(pin.references)))
+  const bufferReferencePorts = [
+    ...new Set(pins.flatMap((pin) => Object.values(pin.references))),
+  ].sort()
+  const railPorts = new Set(bufferReferencePorts)
   if (
     definition.packagePolicy === "vendor" &&
     (definition.packageDieRails === "package" ||
@@ -431,7 +434,7 @@ export function convertIbisModelToSpice(
   const railOptions = resolvePackageRailOptions({
     definition,
     packageData,
-    railPorts: rails,
+    bufferReferencePorts,
   })
   const usesExtendedPackage =
     definition.packagePolicy === "vendor" &&
