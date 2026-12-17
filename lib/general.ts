@@ -330,7 +330,10 @@ export function convertIbisModelToSpice(
     for (const pair of component.differentialPins.filter(
       (pair) => pair.pin === physicalPin || pair.invertedPin === physicalPin,
     )) {
-      const delay = ibisCornerValue(pair.delay, definition.corner)
+      const delay = ibisCornerValue({
+        values: pair.delay,
+        corner: definition.corner,
+      })
       if (delay !== null && delay !== 0)
         throw new IbisError(
           "unsupported_diff_delay",
@@ -391,7 +394,10 @@ export function convertIbisModelToSpice(
         const pin = component.pins[physicalPin]
         const value = (field: "resistance" | "inductance" | "capacitance") => {
           if (pin[field] !== undefined) return pin[field]
-          return ibisCornerValue(component.package[field], definition.corner)
+          return ibisCornerValue({
+            values: component.package[field],
+            corner: definition.corner,
+          })
         }
         return {
           physicalPin,

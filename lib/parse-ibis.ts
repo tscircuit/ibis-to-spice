@@ -59,7 +59,7 @@ export function cornerValue(
   corner: "typical" | "minimum" | "maximum",
   field: string,
 ): number {
-  const value = ibisCornerValue(values, corner)
+  const value = ibisCornerValue({ values, corner })
   if (value === null)
     throw new IbisError("missing_corner", `${field} has no typical value`)
   return value

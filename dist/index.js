@@ -23,7 +23,7 @@ import {
   spiceNumber,
   switchingWeights,
   validateIbisDefinitionSource
-} from "./chunk-UMCHEAPF.js";
+} from "./chunk-F5XAREYF.js";
 
 // lib/lossless-package-inductance.ts
 function withParallelUncoupledInductor({
@@ -1789,7 +1789,10 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
     for (const pair of component.differentialPins.filter(
       (pair2) => pair2.pin === physicalPin || pair2.invertedPin === physicalPin
     )) {
-      const delay = ibisCornerValue(pair.delay, definition.corner);
+      const delay = ibisCornerValue({
+        values: pair.delay,
+        corner: definition.corner
+      });
       if (delay !== null && delay !== 0)
         throw new IbisError(
           "unsupported_diff_delay",
@@ -1838,7 +1841,10 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
       const pin = component.pins[physicalPin];
       const value = (field) => {
         if (pin[field] !== void 0) return pin[field];
-        return ibisCornerValue(component.package[field], definition.corner);
+        return ibisCornerValue({
+          values: component.package[field],
+          corner: definition.corner
+        });
       };
       return {
         physicalPin,

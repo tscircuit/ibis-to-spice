@@ -104,7 +104,7 @@ Every modeled signal requires a compatible fixed run state. Enabled output requi
 
 ## Electrical scope and evidence
 
-Supported selected models are table-based `Input`, `Output`, `I/O` and `3-state`, with clamp I/V tables, `C_comp`, explicit corners and lumped package R/L/C. A minimum or maximum value the file leaves as `NA` uses its typical value; `ibisCornerValue(values, corner)` applies the same rule. Actual output transitions require two independent resistive V/T fixtures per edge. The converter derives switching weights from those tables, clamps, capacitance and fixture currents; the PWL sources control weights, never force output-pad voltages.
+Supported selected models are table-based `Input`, `Output`, `I/O` and `3-state`, with clamp I/V tables, `C_comp`, explicit corners and lumped package R/L/C. A minimum or maximum value the file leaves as `NA` uses its typical value; `ibisCornerValue({ values, corner })` applies the same rule. A value whose typical column is `NA` has no value at any corner. Actual output transitions require two independent resistive V/T fixtures per edge. The converter derives switching weights from those tables, clamps, capacitance and fixture currents; the PWL sources control weights, never force output-pad voltages.
 
 `packagePolicy: "vendor"` stamps scalar signal and supply/reference R/L/C. Shunt capacitance splits equally between the board and die ends of each branch. A rail with nonzero DC resistance gets a nominal die bias (`VDIE`) when IBIS declares one, unless `packageDieRails: "package"` is set. A lossless rail uses the board bias.
 

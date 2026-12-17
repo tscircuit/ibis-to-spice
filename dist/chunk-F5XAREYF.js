@@ -1,9 +1,13 @@
 // lib/ibis-corner-value.ts
 var COLUMN = { typical: 0, minimum: 1, maximum: 2 };
-function ibisCornerValue(values, corner) {
-  const value = values?.[COLUMN[corner]];
-  if (value !== null && value !== void 0) return value;
-  return values?.[COLUMN.typical] ?? null;
+function ibisCornerValue({
+  values,
+  corner
+}) {
+  if (!values) return null;
+  const typical = values[COLUMN.typical];
+  if (typical === null) return null;
+  return values[COLUMN[corner]] ?? typical;
 }
 
 // lib/ibis-sections.ts
@@ -380,7 +384,7 @@ function ibisNumber(token) {
   return value;
 }
 function cornerValue(values, corner, field) {
-  const value = ibisCornerValue(values, corner);
+  const value = ibisCornerValue({ values, corner });
   if (value === null)
     throw new IbisError("missing_corner", `${field} has no typical value`);
   return value;
@@ -848,7 +852,7 @@ function cornerTable(table2, corner, field) {
 }
 function bufferTables(buffer, corner) {
   const { pullup, pulldown, powerClamp, groundClamp } = resolveIbisReferenceVoltages({ buffer, corner });
-  const vdd = ibisCornerValue(buffer.voltage, corner) ?? void 0;
+  const vdd = ibisCornerValue({ values: buffer.voltage, corner }) ?? void 0;
   const refs = {
     pu: pullup,
     pd: pulldown,

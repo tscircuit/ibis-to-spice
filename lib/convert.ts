@@ -63,7 +63,7 @@ function cornerTable(
 export function bufferTables(buffer: IbisBuffer, corner: IbisCorner) {
   const { pullup, pulldown, powerClamp, groundClamp } =
     resolveIbisReferenceVoltages({ buffer, corner })
-  const vdd = ibisCornerValue(buffer.voltage, corner) ?? undefined
+  const vdd = ibisCornerValue({ values: buffer.voltage, corner }) ?? undefined
   const refs = {
     pu: pullup,
     pd: pulldown,

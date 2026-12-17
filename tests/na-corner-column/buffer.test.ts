@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { convertIbisBuffer, parseIbis } from "../lib"
+import { convertIbisBuffer, parseIbis } from "../../lib"
 
 /** A one-model input file whose C_comp columns are `comp`. */
 function withComp(comp: string): string {

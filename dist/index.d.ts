@@ -529,7 +529,13 @@ declare function resolveIbisReferences({ component, pin, pinToSourcePort, explic
     };
 }): ResolvedIbisReferencePorts;
 
-/** A corner's value; an `NA` minimum or maximum uses the typical value, the usual reading of `NA` in IBIS. */
-declare function ibisCornerValue<T>(values: IbisRange<T> | undefined, corner: IbisCorner): T | null;
+/**
+ * A corner's value. IBIS requires the typical column, so a value without one
+ * has no value at any corner; an `NA` minimum or maximum uses the typical one.
+ */
+declare function ibisCornerValue<T>({ values, corner, }: {
+    values: IbisRange<T> | undefined;
+    corner: IbisCorner;
+}): T | null;
 
 export { CONVERTER_VERSION, type ConvertedBuffer, type ConvertedGeneralIbisComponent, type ConvertedIbisComponent, type CoupledPackageModel, IBIS_REFERENCE_ERROR_CODES, type IbisBitsStimulus, type IbisBuffer, type IbisBufferDieRails, type IbisClock, type IbisComponent, type IbisConversionMetadata, type IbisCorner, type IbisDocument, IbisError, type IbisFetch, type IbisModelConfig, type IbisModelConversionOptions, type IbisModelDefinition, type IbisPackageDieRails, type IbisPackagePin, type IbisPackageRailBranch, type IbisPackageRailPin, type IbisPackageRails, type IbisPinBinding, type IbisPinRunState, type IbisRailRole, type IbisRamp, type IbisRampRatio, type IbisRange, IbisReferenceError, type IbisReferencePorts, type IbisReferenceVoltages, type IbisRunConfig, type IbisSource, type IbisTable, type IbisTimeInput, type IbisWaveform, type LogicalSchedule, type LogicalTransition, type PackageModel, type ResolvedIbisReferencePorts, type WaveformTailTruncation, bitWeights, bufferTables, buildCoupledPackageSpiceElements, clockWeights, convertIbisBuffer, convertIbisComponentToSpice, convertIbisModelToSpice, cornerValue, createIbisModelResolver, formatCapacitanceSignWarnings, ibisCornerValue, ibisNumber, ibisTimeSeconds, interpolate, loadIbisDefinitionSource, loadIbisSource, logicalBitSchedule, parseIbis, reducePackageMatrices, resolveCoupledPackage, resolveIbisModel, resolveIbisReferenceVoltages, resolveIbisReferences, seconds, sourceHash, spiceNumber, switchingWeights };
