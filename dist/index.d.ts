@@ -135,6 +135,16 @@ interface IbisWaveform {
         maximumVoltage: number | null
     ]>;
 }
+/**
+ * Die capacitance split by the rail each part returns to, from
+ * C_comp_pullup, C_comp_pulldown, C_comp_power_clamp and C_comp_gnd_clamp.
+ */
+interface IbisCapacitanceByRail {
+    pullup?: IbisRange;
+    pulldown?: IbisRange;
+    powerClamp?: IbisRange;
+    groundClamp?: IbisRange;
+}
 interface IbisBuffer {
     name: string;
     type: string;
@@ -142,7 +152,10 @@ interface IbisBuffer {
     enable?: "active-high" | "active-low";
     /** The optional [Voltage Range] keyword. */
     voltage?: IbisRange;
+    /** C_comp, or the sum of the split parts in `capacitanceByRail`. */
     capacitance: IbisRange;
+    /** Split C_comp_* parameters, when the model gives them. */
+    capacitanceByRail?: IbisCapacitanceByRail;
     pullup?: IbisTable;
     pulldown?: IbisTable;
     powerClamp?: IbisTable;
@@ -416,6 +429,11 @@ declare class IbisError extends Error {
 }
 declare function ibisNumber(token: string): number | null;
 declare function cornerValue(values: IbisRange | undefined, corner: "typical" | "minimum" | "maximum", field: string): number;
+/** C_comp for each corner, and its split parts when the model gives them. */
+interface DieCapacitance {
+    capacitance: IbisRange;
+    capacitanceByRail?: IbisCapacitanceByRail;
+}
 /** Parse metadata once, then parse only selected buffers; large vendor files stay usable. */
 declare function parseIbis(text: string): IbisDocument;
 
@@ -446,6 +464,11 @@ declare function bufferTables(buffer: IbisBuffer, corner: IbisCorner): {
     vdd: number | undefined;
 };
 declare function switchingWeights(buffer: IbisBuffer, corner: IbisCorner, edge: "rising" | "falling"): Array<[number, number, number]>;
+/** One split C_comp part: the rail it returns to and its value in farads. */
+interface RailCapacitance {
+    key: "pu" | "pd" | "pc" | "gc";
+    farads: number;
+}
 declare function convertIbisBuffer(document: IbisDocument, model: string, options: {
     corner?: IbisCorner;
     mode: "input" | "output";
@@ -530,4 +553,4 @@ declare function resolveIbisReferences({ component, pin, pinToSourcePort, explic
     };
 }): ResolvedIbisReferencePorts;
 
-export { CONVERTER_VERSION, type ConvertedBuffer, type ConvertedGeneralIbisComponent, type ConvertedIbisComponent, type CoupledPackageModel, IBIS_REFERENCE_ERROR_CODES, type IbisBitsStimulus, type IbisBuffer, type IbisBufferDieRails, type IbisClock, type IbisComponent, type IbisConversionMetadata, type IbisCorner, type IbisDocument, IbisError, type IbisFetch, type IbisModelConfig, type IbisModelConversionOptions, type IbisModelDefinition, type IbisPackageDieRails, type IbisPackagePin, type IbisPackageRailBranch, type IbisPackageRailPin, type IbisPackageRails, type IbisPinBinding, type IbisPinRunState, type IbisRailRole, type IbisRamp, type IbisRampRatio, type IbisRange, IbisReferenceError, type IbisReferencePorts, type IbisReferenceVoltages, type IbisRunConfig, type IbisSource, type IbisTable, type IbisTimeInput, type IbisWaveform, type LogicalSchedule, type LogicalTransition, type PackageModel, type ResolvedIbisReferencePorts, type WaveformTailTruncation, bitWeights, bufferTables, buildCoupledPackageSpiceElements, clockWeights, convertIbisBuffer, convertIbisComponentToSpice, convertIbisModelToSpice, cornerValue, createIbisModelResolver, formatCapacitanceSignWarnings, ibisNumber, ibisTimeSeconds, interpolate, loadIbisDefinitionSource, loadIbisSource, logicalBitSchedule, parseIbis, reducePackageMatrices, resolveCoupledPackage, resolveIbisModel, resolveIbisReferenceVoltages, resolveIbisReferences, seconds, sourceHash, spiceNumber, switchingWeights };
+export { CONVERTER_VERSION, type ConvertedBuffer, type ConvertedGeneralIbisComponent, type ConvertedIbisComponent, type CoupledPackageModel, type DieCapacitance, IBIS_REFERENCE_ERROR_CODES, type IbisBitsStimulus, type IbisBuffer, type IbisBufferDieRails, type IbisCapacitanceByRail, type IbisClock, type IbisComponent, type IbisConversionMetadata, type IbisCorner, type IbisDocument, IbisError, type IbisFetch, type IbisModelConfig, type IbisModelConversionOptions, type IbisModelDefinition, type IbisPackageDieRails, type IbisPackagePin, type IbisPackageRailBranch, type IbisPackageRailPin, type IbisPackageRails, type IbisPinBinding, type IbisPinRunState, type IbisRailRole, type IbisRamp, type IbisRampRatio, type IbisRange, IbisReferenceError, type IbisReferencePorts, type IbisReferenceVoltages, type IbisRunConfig, type IbisSource, type IbisTable, type IbisTimeInput, type IbisWaveform, type LogicalSchedule, type LogicalTransition, type PackageModel, type RailCapacitance, type ResolvedIbisReferencePorts, type WaveformTailTruncation, bitWeights, bufferTables, buildCoupledPackageSpiceElements, clockWeights, convertIbisBuffer, convertIbisComponentToSpice, convertIbisModelToSpice, cornerValue, createIbisModelResolver, formatCapacitanceSignWarnings, ibisNumber, ibisTimeSeconds, interpolate, loadIbisDefinitionSource, loadIbisSource, logicalBitSchedule, parseIbis, reducePackageMatrices, resolveCoupledPackage, resolveIbisModel, resolveIbisReferenceVoltages, resolveIbisReferences, seconds, sourceHash, spiceNumber, switchingWeights };

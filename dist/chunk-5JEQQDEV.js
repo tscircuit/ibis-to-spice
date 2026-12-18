@@ -429,39 +429,67 @@ function parameters(section) {
     })
   );
 }
+var SPLIT_C_COMP_FIELDS = {
+  c_comp_pullup: "pullup",
+  c_comp_pulldown: "pulldown",
+  c_comp_power_clamp: "powerClamp",
+  c_comp_gnd_clamp: "groundClamp"
+};
+function sumRanges(ranges) {
+  return [0, 1, 2].map((index) => {
+    let total = 0;
+    for (const part of ranges) {
+      const partFarads = part[index];
+      if (partFarads === null) return null;
+      total += partFarads;
+    }
+    return total;
+  });
+}
+function dieCapacitance({
+  name,
+  fields
+}) {
+  const capacitanceByRail = {};
+  for (const key of Object.keys(fields)) {
+    if (!key.startsWith("c_comp_")) continue;
+    const rail = SPLIT_C_COMP_FIELDS[key];
+    if (!rail)
+      throw new IbisError(
+        "unsupported_feature",
+        `${name}: ${key} is not a split C_comp parameter`
+      );
+    capacitanceByRail[rail] = range(fields[key]);
+  }
+  const parts = Object.values(capacitanceByRail);
+  if (parts.length === 0) return { capacitance: range(fields.c_comp ?? []) };
+  return { capacitance: sumRanges(parts), capacitanceByRail };
+}
 function cCompCorner({
   name,
   section
 }) {
   const fields = parameters(section);
-  if (Object.keys(fields).some((key) => key.startsWith("c_comp_")))
-    throw new IbisError(
-      "unsupported_feature",
-      `${name}: split C_comp parameters are not supported`
-    );
-  if (!fields.c_comp)
+  if (!Object.keys(fields).some((key) => key.startsWith("c_comp")))
     throw new IbisError(
       "invalid_c_comp_corner",
       `${name}: [C Comp Corner] has no C_comp row`
     );
-  return range(fields.c_comp);
+  return dieCapacitance({ name, fields });
 }
 function parseBuffer(name, text) {
   const parsed = sections(text);
   const first = parameters(parsed[0]);
-  if (Object.keys(first).some((key) => key.startsWith("c_comp_")))
-    throw new IbisError(
-      "unsupported_feature",
-      `${name}: split C_comp parameters are not supported`
-    );
+  const die = dieCapacitance({ name, fields: first });
   const buffer = {
     name,
     type: first.model_type?.[0]?.toLowerCase() ?? "",
     polarity: first.polarity?.[0]?.toLowerCase(),
     enable: first.enable?.[0]?.toLowerCase(),
-    capacitance: range(first.c_comp ?? []),
+    capacitance: die.capacitance,
     waveforms: []
   };
+  if (die.capacitanceByRail) buffer.capacitanceByRail = die.capacitanceByRail;
   if (buffer.polarity && !["inverting", "non-inverting"].includes(buffer.polarity))
     throw new IbisError("unsupported_polarity", `${name}: unsupported Polarity ${buffer.polarity}`);
   if (buffer.enable && !["active-high", "active-low"].includes(buffer.enable))
@@ -510,8 +538,13 @@ function parseBuffer(name, text) {
       buffer[scalarFields[section.key]] = range(section.argument.split(/\s+/));
     if (tables[section.key])
       buffer[tables[section.key]] = table(section);
-    if (section.key === "c comp corner")
-      buffer.capacitance = cCompCorner({ name, section });
+    if (section.key === "c comp corner") {
+      const corners = cCompCorner({ name, section });
+      buffer.capacitance = corners.capacitance;
+      delete buffer.capacitanceByRail;
+      if (corners.capacitanceByRail)
+        buffer.capacitanceByRail = corners.capacitanceByRail;
+    }
     if (section.key === "ramp") {
       const fields = parameters(section);
       buffer.ramp = {
@@ -939,6 +972,25 @@ function switchingWeights(buffer, corner, edge) {
     return [t, ku, kd];
   });
 }
+function railCapacitances({
+  buffer,
+  corner
+}) {
+  const parts = buffer.capacitanceByRail;
+  if (!parts) return [];
+  const rails = [
+    ["pu", parts.pullup, "C_comp_pullup"],
+    ["pd", parts.pulldown, "C_comp_pulldown"],
+    ["pc", parts.powerClamp, "C_comp_power_clamp"],
+    ["gc", parts.groundClamp, "C_comp_gnd_clamp"]
+  ];
+  const capacitances = [];
+  for (const [key, partRange, field] of rails) {
+    if (!partRange) continue;
+    capacitances.push({ key, farads: cornerValue(partRange, corner, field) });
+  }
+  return capacitances;
+}
 function convertIbisBuffer(document, model, options) {
   const corner = options.corner ?? "typical", buffer = document.getBuffer(model);
   if (!["typical", "minimum", "maximum"].includes(corner) || !["input", "output"].includes(options.mode))
@@ -948,6 +1000,7 @@ function convertIbisBuffer(document, model, options) {
     );
   const supply = options.separateReferences ? void 0 : cornerValue(buffer.voltage, corner, "voltage");
   const capacitance = cornerValue(buffer.capacitance, corner, "C_comp");
+  const capacitanceByRail = railCapacitances({ buffer, corner });
   if (!["input", "output", "i/o", "3-state"].includes(buffer.type))
     throw new IbisError(
       "unsupported_model_type",
@@ -965,7 +1018,7 @@ function convertIbisBuffer(document, model, options) {
       "SPICE subcircuit name must be an identifier"
     );
   const tables = bufferTables(buffer, corner);
-  if (tables.vdd !== void 0 && tables.vdd <= 0 || capacitance < 0)
+  if (tables.vdd !== void 0 && tables.vdd <= 0 || capacitance < 0 || capacitanceByRail.some((part) => part.farads < 0))
     throw new IbisError(
       "invalid_electrical_value",
       `${model}: supply must be positive and C_comp nonnegative`
@@ -974,9 +1027,14 @@ function convertIbisBuffer(document, model, options) {
   const groundNode = options.separateReferences ? "PD_REF" : "VSS";
   const lines2 = [
     `* IBIS ${model}; ${corner}; converter ${CONVERTER_VERSION}; package excluded`,
-    `.subckt ${name} PAD ${options.separateReferences ? "PU_REF PD_REF PC_REF GC_REF" : "VDD VSS"}${options.externalReference ? " EXT_REF" : ""}${options.mode === "output" ? " KU KD" : ""}`,
-    `Ccomp PAD ${groundNode} ${spiceNumber(capacitance)}`
+    `.subckt ${name} PAD ${options.separateReferences ? "PU_REF PD_REF PC_REF GC_REF" : "VDD VSS"}${options.externalReference ? " EXT_REF" : ""}${options.mode === "output" ? " KU KD" : ""}`
   ];
+  if (capacitanceByRail.length === 0)
+    lines2.push(`Ccomp PAD ${groundNode} ${spiceNumber(capacitance)}`);
+  for (const part of capacitanceByRail)
+    lines2.push(
+      `Ccomp_${part.key} PAD ${referenceNode(part.key)} ${spiceNumber(part.farads)}`
+    );
   for (const key of ["pu", "pd", "pc", "gc"]) {
     if (options.mode === "input" && (key === "pu" || key === "pd")) continue;
     const pullupSide = key === "pu" || key === "pc";

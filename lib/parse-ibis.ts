@@ -2,6 +2,7 @@ import { lines, sections, type Section } from "./ibis-sections"
 import { parsePackageModel } from "./package-model"
 import type {
   IbisBuffer,
+  IbisCapacitanceByRail,
   IbisComponent,
   IbisDocument,
   IbisRampRatio,
@@ -124,11 +125,66 @@ function parameters(section: Section): Record<string, string[]> {
   )
 }
 
+/** C_comp for each corner, and its split parts when the model gives them. */
+export interface DieCapacitance {
+  capacitance: IbisRange
+  capacitanceByRail?: IbisCapacitanceByRail
+}
+
+const SPLIT_C_COMP_FIELDS: Record<string, keyof IbisCapacitanceByRail> = {
+  c_comp_pullup: "pullup",
+  c_comp_pulldown: "pulldown",
+  c_comp_power_clamp: "powerClamp",
+  c_comp_gnd_clamp: "groundClamp",
+}
+
+/** Add ranges column by column; a column any part leaves as NA is NA. */
+function sumRanges(ranges: IbisRange[]): IbisRange {
+  return [0, 1, 2].map((index) => {
+    let total = 0
+    for (const part of ranges) {
+      const partFarads = part[index]
+      if (partFarads === null) return null
+      total += partFarads
+    }
+    return total
+  }) as IbisRange
+}
+
 /**
- * [C Comp Corner] gives C_comp for the typ, slow and fast corners, the same
- * columns the converter's typical, minimum and maximum corners read. It takes
- * precedence over the C_comp parameter under [Model], whose minimum and
- * maximum columns are the smallest and largest values instead.
+ * Read C_comp, or the split C_comp_* parameters. When the split parameters
+ * are given they are used, and `capacitance` is their sum, the die
+ * capacitance the pad sees while every rail is at a fixed voltage.
+ */
+function dieCapacitance({
+  name,
+  fields,
+}: {
+  name: string
+  fields: Record<string, string[]>
+}): DieCapacitance {
+  const capacitanceByRail: IbisCapacitanceByRail = {}
+  for (const key of Object.keys(fields)) {
+    if (!key.startsWith("c_comp_")) continue
+    const rail = SPLIT_C_COMP_FIELDS[key]
+    if (!rail)
+      throw new IbisError(
+        "unsupported_feature",
+        `${name}: ${key} is not a split C_comp parameter`,
+      )
+    capacitanceByRail[rail] = range(fields[key])
+  }
+  const parts = Object.values(capacitanceByRail)
+  if (parts.length === 0) return { capacitance: range(fields.c_comp ?? []) }
+  return { capacitance: sumRanges(parts), capacitanceByRail }
+}
+
+/**
+ * [C Comp Corner] gives C_comp, or its split parts, for the typ, slow and
+ * fast corners, the same columns the converter's typical, minimum and
+ * maximum corners read. It takes precedence over the C_comp parameters
+ * under [Model], whose minimum and maximum columns are the smallest and
+ * largest values instead.
  */
 function cCompCorner({
   name,
@@ -136,37 +192,29 @@ function cCompCorner({
 }: {
   name: string
   section: Section
-}): IbisRange {
+}): DieCapacitance {
   const fields = parameters(section)
-  if (Object.keys(fields).some((key) => key.startsWith("c_comp_")))
-    throw new IbisError(
-      "unsupported_feature",
-      `${name}: split C_comp parameters are not supported`,
-    )
-  if (!fields.c_comp)
+  if (!Object.keys(fields).some((key) => key.startsWith("c_comp")))
     throw new IbisError(
       "invalid_c_comp_corner",
       `${name}: [C Comp Corner] has no C_comp row`,
     )
-  return range(fields.c_comp)
+  return dieCapacitance({ name, fields })
 }
 
 function parseBuffer(name: string, text: string): IbisBuffer {
   const parsed = sections(text)
   const first = parameters(parsed[0])
-  if (Object.keys(first).some((key) => key.startsWith("c_comp_")))
-    throw new IbisError(
-      "unsupported_feature",
-      `${name}: split C_comp parameters are not supported`,
-    )
+  const die = dieCapacitance({ name, fields: first })
   const buffer: IbisBuffer = {
     name,
     type: first.model_type?.[0]?.toLowerCase() ?? "",
     polarity: first.polarity?.[0]?.toLowerCase() as IbisBuffer["polarity"],
     enable: first.enable?.[0]?.toLowerCase() as IbisBuffer["enable"],
-    capacitance: range(first.c_comp ?? []),
+    capacitance: die.capacitance,
     waveforms: [],
   }
+  if (die.capacitanceByRail) buffer.capacitanceByRail = die.capacitanceByRail
   if (buffer.polarity && !["inverting", "non-inverting"].includes(buffer.polarity))
     throw new IbisError("unsupported_polarity", `${name}: unsupported Polarity ${buffer.polarity}`)
   if (buffer.enable && !["active-high", "active-low"].includes(buffer.enable))
@@ -218,8 +266,13 @@ function parseBuffer(name: string, text: string): IbisBuffer {
     if (tables[section.key])
       (buffer as unknown as Record<string, unknown>)[tables[section.key]] =
         table(section)
-    if (section.key === "c comp corner")
-      buffer.capacitance = cCompCorner({ name, section })
+    if (section.key === "c comp corner") {
+      const corners = cCompCorner({ name, section })
+      buffer.capacitance = corners.capacitance
+      delete buffer.capacitanceByRail
+      if (corners.capacitanceByRail)
+        buffer.capacitanceByRail = corners.capacitanceByRail
+    }
     if (section.key === "ramp") {
       const fields = parameters(section)
       buffer.ramp = {
