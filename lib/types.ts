@@ -37,6 +37,17 @@ export interface IbisWaveform {
   >
 }
 
+/**
+ * Die capacitance split by the rail each part returns to, from
+ * C_comp_pullup, C_comp_pulldown, C_comp_power_clamp and C_comp_gnd_clamp.
+ */
+export interface IbisCapacitanceByRail {
+  pullup?: IbisRange
+  pulldown?: IbisRange
+  powerClamp?: IbisRange
+  groundClamp?: IbisRange
+}
+
 export interface IbisBuffer {
   name: string
   type: string
@@ -44,7 +55,10 @@ export interface IbisBuffer {
   enable?: "active-high" | "active-low"
   /** The optional [Voltage Range] keyword. */
   voltage?: IbisRange
+  /** C_comp, or the sum of the split parts in `capacitanceByRail`. */
   capacitance: IbisRange
+  /** Split C_comp_* parameters, when the model gives them. */
+  capacitanceByRail?: IbisCapacitanceByRail
   pullup?: IbisTable
   pulldown?: IbisTable
   powerClamp?: IbisTable

@@ -167,6 +167,40 @@ export function switchingWeights(
   })
 }
 
+/** One split C_comp part: the rail it returns to and its value in farads. */
+export interface RailCapacitance {
+  key: "pu" | "pd" | "pc" | "gc"
+  farads: number
+}
+
+/**
+ * The split C_comp_* parts at a corner, each returned to its own rail, in
+ * pullup, pulldown, power clamp, ground clamp order. Empty when the model
+ * gives a single C_comp.
+ */
+function railCapacitances({
+  buffer,
+  corner,
+}: {
+  buffer: IbisBuffer
+  corner: IbisCorner
+}): RailCapacitance[] {
+  const parts = buffer.capacitanceByRail
+  if (!parts) return []
+  const rails = [
+    ["pu", parts.pullup, "C_comp_pullup"],
+    ["pd", parts.pulldown, "C_comp_pulldown"],
+    ["pc", parts.powerClamp, "C_comp_power_clamp"],
+    ["gc", parts.groundClamp, "C_comp_gnd_clamp"],
+  ] as const
+  const capacitances: RailCapacitance[] = []
+  for (const [key, values, field] of rails) {
+    if (!values) continue
+    capacitances.push({ key, farads: cornerValue(values, corner, field) })
+  }
+  return capacitances
+}
+
 export function convertIbisBuffer(
   document: IbisDocument,
   model: string,
@@ -186,6 +220,7 @@ export function convertIbisBuffer(
     ? undefined
     : cornerValue(buffer.voltage, corner, "voltage")
   const capacitance = cornerValue(buffer.capacitance, corner, "C_comp")
+  const capacitanceByRail = railCapacitances({ buffer, corner })
   if (!["input", "output", "i/o", "3-state"].includes(buffer.type))
     throw new IbisError(
       "unsupported_model_type",
@@ -207,7 +242,11 @@ export function convertIbisBuffer(
       "SPICE subcircuit name must be an identifier",
     )
   const tables = bufferTables(buffer, corner)
-  if ((tables.vdd !== undefined && tables.vdd <= 0) || capacitance < 0)
+  if (
+    (tables.vdd !== undefined && tables.vdd <= 0) ||
+    capacitance < 0 ||
+    capacitanceByRail.some((part) => part.farads < 0)
+  )
     throw new IbisError(
       "invalid_electrical_value",
       `${model}: supply must be positive and C_comp nonnegative`,
@@ -220,8 +259,13 @@ export function convertIbisBuffer(
   const lines = [
     `* IBIS ${model}; ${corner}; converter ${CONVERTER_VERSION}; package excluded`,
     `.subckt ${name} PAD ${options.separateReferences ? "PU_REF PD_REF PC_REF GC_REF" : "VDD VSS"}${options.externalReference ? " EXT_REF" : ""}${options.mode === "output" ? " KU KD" : ""}`,
-    `Ccomp PAD ${groundNode} ${spiceNumber(capacitance)}`,
   ]
+  if (capacitanceByRail.length === 0)
+    lines.push(`Ccomp PAD ${groundNode} ${spiceNumber(capacitance)}`)
+  for (const part of capacitanceByRail)
+    lines.push(
+      `Ccomp_${part.key} PAD ${referenceNode(part.key)} ${spiceNumber(part.farads)}`,
+    )
   for (const key of ["pu", "pd", "pc", "gc"] as const) {
     if (options.mode === "input" && (key === "pu" || key === "pd")) continue
     const pullupSide = key === "pu" || key === "pc"
