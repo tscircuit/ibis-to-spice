@@ -22,7 +22,7 @@ import {
   spiceNumber,
   switchingWeights,
   validateIbisDefinitionSource
-} from "./chunk-LSE3NJTE.js";
+} from "./chunk-UW6MYNQS.js";
 
 // lib/lossless-package-inductance.ts
 function withParallelUncoupledInductor({
