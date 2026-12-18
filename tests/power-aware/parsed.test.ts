@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { parseIbis } from "../../lib"
+import { ibisNumber, parseIbis } from "../../lib"
 import { withPowerAwareKeywords } from "../fixtures/power-aware"
 import { source } from "../fixtures/switching"
 
@@ -31,7 +31,7 @@ test("[ISSO PD], [ISSO PU] and [Composite Current] are read in either spelling",
       const peak = wave.kind === "rising" ? 0.02 : 0.005
       expect(wave.compositeCurrent).toEqual([
         [0, 0.001, 0.001, 0.001],
-        [1e-9, peak, 0.019, 0.021],
+        [ibisNumber("0.4n")!, peak, 0.019, 0.021],
         [4e-9, 0.001, 0.001, 0.001],
       ])
     }

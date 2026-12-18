@@ -130,19 +130,19 @@ function parameters(section: Section): Record<string, string[]> {
  */
 function compositeCurrent({
   name,
-  previous,
+  previousKey,
   buffer,
   section,
 }: {
   name: string
-  previous: string
+  previousKey: string
   buffer: IbisBuffer
   section: Section
 }) {
   const waveform = buffer.waveforms.at(-1)
   if (
     !waveform ||
-    !["rising waveform", "falling waveform"].includes(previous)
+    !["rising waveform", "falling waveform"].includes(previousKey)
   )
     throw new IbisError(
       "invalid_composite_current",
@@ -226,7 +226,7 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       buffer.powerAware = { ...buffer.powerAware, [field]: table(section) }
     }
     if (section.key === "composite current")
-      compositeCurrent({ name, previous: previousKey, buffer, section })
+      compositeCurrent({ name, previousKey, buffer, section })
     previousKey = section.key
     if (section.key === "ramp") {
       const fields = parameters(section)

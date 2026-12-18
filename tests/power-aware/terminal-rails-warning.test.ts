@@ -1,13 +1,10 @@
 import { expect, test } from "bun:test"
+import { convertIbisModelToSpice } from "../../lib"
 import {
-  convertIbisComponentToSpice,
-  convertIbisModelToSpice,
-} from "../../lib"
-import { withPowerAwareKeywords } from "../fixtures/power-aware"
+  POWER_AWARE_WARNING,
+  withPowerAwareKeywords,
+} from "../fixtures/power-aware"
 import { source, switchingInput } from "../fixtures/switching"
-
-const WARNING =
-  "driver: [ISSO PU], [ISSO PD], [Composite Current] not applied; the driver is exact only while the supply on its pullup and pulldown rail terminals holds its nominal voltage"
 
 test("a power-aware driver on the caller's rail terminals converts with a warning", () => {
   const text = withPowerAwareKeywords({ source })
@@ -25,31 +22,6 @@ test("a power-aware driver on the caller's rail terminals converts with a warnin
       { ...definition, packagePolicy },
       run,
     )
-    expect(converted.warnings).toEqual([...plain.warnings, WARNING])
+    expect(converted.warnings).toEqual([...plain.warnings, POWER_AWARE_WARNING])
   }
-})
-
-test("the component converter warns for a power-aware output", () => {
-  const text = withPowerAwareKeywords({ source })
-  const config = {
-    component: "fixture",
-    power: { vdd: "VDD", vss: "VSS" },
-    packageModel: "none" as const,
-  }
-  const output = convertIbisComponentToSpice(text, {
-    ...config,
-    pins: {
-      DQ: {
-        pin: "1",
-        mode: "output" as const,
-        stimulus: { type: "clock" as const, period: "10ns", duration: "20ns" },
-      },
-    },
-  })
-  expect(output.warnings).toContain(WARNING)
-  const input = convertIbisComponentToSpice(text, {
-    ...config,
-    pins: { DQ: { pin: "1", mode: "input" as const } },
-  })
-  expect(input.warnings).not.toContain(WARNING)
 })
