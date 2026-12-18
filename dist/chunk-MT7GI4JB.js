@@ -332,7 +332,7 @@ function parsePackageModel({
 }
 
 // lib/sum-ibis-tables.ts
-function valueAt({
+function currentAt({
   table: table2,
   x,
   column
@@ -369,7 +369,7 @@ function sumIbisTables({ tables }) {
     const currents = columns.map((column, index) => {
       if (!complete[index]) return null;
       let total = 0;
-      for (const table2 of tables) total += valueAt({ table: table2, x, column });
+      for (const table2 of tables) total += currentAt({ table: table2, x, column });
       return total;
     });
     return [x, ...currents];
