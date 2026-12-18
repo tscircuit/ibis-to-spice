@@ -429,6 +429,23 @@ function parameters(section) {
     })
   );
 }
+function cCompCorner({
+  name,
+  section
+}) {
+  const fields = parameters(section);
+  if (Object.keys(fields).some((key) => key.startsWith("c_comp_")))
+    throw new IbisError(
+      "unsupported_feature",
+      `${name}: split C_comp parameters are not supported`
+    );
+  if (!fields.c_comp)
+    throw new IbisError(
+      "invalid_c_comp_corner",
+      `${name}: [C Comp Corner] has no C_comp row`
+    );
+  return range(fields.c_comp);
+}
 function parseBuffer(name, text) {
   const parsed = sections(text);
   const first = parameters(parsed[0]);
@@ -481,6 +498,7 @@ function parseBuffer(name, text) {
       "rising waveform",
       "falling waveform",
       "ramp",
+      "c comp corner",
       "end model data"
     ];
     if (!supported.includes(section.key))
@@ -492,6 +510,8 @@ function parseBuffer(name, text) {
       buffer[scalarFields[section.key]] = range(section.argument.split(/\s+/));
     if (tables[section.key])
       buffer[tables[section.key]] = table(section);
+    if (section.key === "c comp corner")
+      buffer.capacitance = cCompCorner({ name, section });
     if (section.key === "ramp") {
       const fields = parameters(section);
       buffer.ramp = {
