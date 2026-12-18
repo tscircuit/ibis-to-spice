@@ -4,6 +4,7 @@ import {
   IbisError,
   IbisReferenceError,
   bufferTables,
+  checkPowerAwareRails,
   clockWeights,
   convertIbisBuffer,
   convertIbisComponentToSpice,
@@ -22,7 +23,7 @@ import {
   spiceNumber,
   switchingWeights,
   validateIbisDefinitionSource
-} from "./chunk-UW6MYNQS.js";
+} from "./chunk-3NJBVJJQ.js";
 
 // lib/lossless-package-inductance.ts
 function withParallelUncoupledInductor({
@@ -1956,11 +1957,25 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
   if (extendedPackage)
     lines.push(...extendedPackage.elements.map((stamp) => stamp.card));
   lines.push(`.ends ${name}`);
+  const packageRails = describePackageRails({
+    rails,
+    pins,
+    mappedPins: packageData.mappedPins,
+    extendedPackage,
+    dieRails: railOptions.dieRails,
+    ballCounts: railOptions.ballCounts
+  });
+  const powerAwareWarnings = checkPowerAwareRails({
+    pins,
+    buffers: convertedBuffers.map((converted) => converted.buffer),
+    packageRails
+  });
   const warnings = [...omissions];
   if (tails.length) warnings.push(SETTLED_TAIL_WARNING);
   if (extendedPackage) warnings.push(...extendedPackage.warnings);
   else if (definition.packagePolicy === "vendor")
     warnings.push(packageWarning(railOptions.dieRails));
+  warnings.push(...powerAwareWarnings);
   return {
     source: [...lines, ...buffers].join("\n") + "\n",
     spicePinMapping: mapping,
@@ -1970,14 +1985,7 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
       ...metadata,
       packageData: extendedPackage?.data || metadata.packageData,
       ...tails.length ? { switchingTails: tails } : {},
-      packageRails: describePackageRails({
-        rails,
-        pins,
-        mappedPins: packageData.mappedPins,
-        extendedPackage,
-        dieRails: railOptions.dieRails,
-        ballCounts: railOptions.ballCounts
-      })
+      packageRails
     }
   };
 }

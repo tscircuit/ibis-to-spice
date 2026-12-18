@@ -621,6 +621,20 @@ function withSubmodelClamps({
   if (ground.length > 0) next.groundClamp = sumIbisTables({ tables: ground });
   return next;
 }
+function compositeCurrent({
+  name,
+  previous,
+  buffer,
+  section
+}) {
+  const waveform = buffer.waveforms.at(-1);
+  if (!waveform || !["rising waveform", "falling waveform"].includes(previous))
+    throw new IbisError(
+      "invalid_composite_current",
+      `${name}: [Composite Current] must follow a [Rising Waveform] or [Falling Waveform]`
+    );
+  waveform.compositeCurrent = table(section);
+}
 function parseBuffer({
   name,
   text,
@@ -657,6 +671,7 @@ function parseBuffer({
     "gnd clamp": "groundClamp"
   };
   const submodels = [];
+  let previousKey = "";
   for (const section of parsed) {
     const supported = [
       "model",
@@ -678,6 +693,9 @@ function parseBuffer({
       "c comp corner",
       "receiver thresholds",
       "add submodel",
+      "isso pu",
+      "isso pd",
+      "composite current",
       "end model data"
     ];
     if (!supported.includes(section.key))
@@ -696,6 +714,13 @@ function parseBuffer({
       if (corners.capacitanceByRail)
         buffer.capacitanceByRail = corners.capacitanceByRail;
     }
+    if (section.key === "isso pu" || section.key === "isso pd") {
+      const field = section.key === "isso pu" ? "issoPullup" : "issoPulldown";
+      buffer.powerAware = { ...buffer.powerAware, [field]: table(section) };
+    }
+    if (section.key === "composite current")
+      compositeCurrent({ name, previous: previousKey, buffer, section });
+    previousKey = section.key;
     if (section.key === "add submodel")
       submodels.push(...addedSubmodels({ name, section }));
     if (section.key === "receiver thresholds")
@@ -1022,6 +1047,53 @@ function resolveIbisReferences({
 // lib/convert.ts
 import { sha256 } from "@noble/hashes/sha256";
 import { bytesToHex } from "@noble/hashes/utils";
+
+// lib/power-aware.ts
+function powerAwareKeywords(buffer) {
+  const keywords = [];
+  if (buffer.powerAware?.issoPullup) keywords.push("[ISSO PU]");
+  if (buffer.powerAware?.issoPulldown) keywords.push("[ISSO PD]");
+  if (buffer.waveforms.some((waveform) => waveform.compositeCurrent))
+    keywords.push("[Composite Current]");
+  return keywords;
+}
+function powerAwareWarning({
+  model,
+  keywords
+}) {
+  return `${model}: ${keywords.join(", ")} not applied; the driver is exact only while the supply on its pullup and pulldown rail terminals holds its nominal voltage`;
+}
+function checkPowerAwareRails({
+  pins,
+  buffers,
+  packageRails
+}) {
+  const warnings = [];
+  for (const [index, pin] of pins.entries()) {
+    if (pin.runState.mode !== "output" || !pin.runState.enabled) continue;
+    const keywords = powerAwareKeywords(buffers[index]);
+    if (keywords.length === 0) continue;
+    let usesTerminal = false;
+    for (const role of ["pullup", "pulldown"]) {
+      const port = pin.references[role];
+      const rail = packageRails.railPins.find((entry) => entry.port === port);
+      if (!rail || rail.dieNode === rail.subcircuitPort) {
+        usesTerminal = true;
+        continue;
+      }
+      if (rail.dieBiasSource !== void 0) continue;
+      throw new IbisError(
+        "unsupported_power_aware",
+        `${pin.model}: ${keywords.join(", ")} cannot be applied, and the ${role} die rail of ${pin.port} (${port}) moves behind its package with no ideal die bias; use packageDieRails "ideal-bias" with a resistive rail package, or a model without power-aware data`
+      );
+    }
+    if (usesTerminal)
+      warnings.push(powerAwareWarning({ model: pin.model, keywords }));
+  }
+  return [...new Set(warnings)];
+}
+
+// lib/convert.ts
 var CONVERTER_VERSION = "0.0.2";
 var sourceHash = (source) => bytesToHex(
   sha256(
@@ -1331,6 +1403,7 @@ function convertIbisComponentToSpice(text, config) {
     `.subckt ${name} ${entries.map((_, i) => `PAD${i}`).join(" ")} VDD VSS`
   ];
   const usedPins = /* @__PURE__ */ new Set();
+  const powerAwareWarnings = /* @__PURE__ */ new Set();
   for (const [i, [port, binding]] of entries.entries()) {
     if (port === config.power.vdd || port === config.power.vss)
       throw new IbisError(
@@ -1372,6 +1445,9 @@ function convertIbisComponentToSpice(text, config) {
       name: `${name}_BUF${i}`
     });
     subcircuits.push(converted.source);
+    const keywords = powerAwareKeywords(converted.buffer);
+    if (binding.mode === "output" && keywords.length > 0)
+      powerAwareWarnings.add(powerAwareWarning({ model, keywords }));
     mapping[`PAD${i}`] = port;
     let die = `PAD${i}`;
     if (config.packageModel === "pin_rlc") {
@@ -1431,7 +1507,10 @@ function convertIbisComponentToSpice(text, config) {
   return {
     source: [...lines2, ...subcircuits].join("\n") + "\n",
     spicePinMapping: mapping,
-    warnings: config.packageModel === "none" ? ["Package parasitics excluded by explicit packageModel=none"] : []
+    warnings: [
+      ...config.packageModel === "none" ? ["Package parasitics excluded by explicit packageModel=none"] : [],
+      ...powerAwareWarnings
+    ]
   };
 }
 
@@ -1582,6 +1661,7 @@ export {
   ibisNumber,
   cornerValue,
   parseIbis,
+  checkPowerAwareRails,
   IBIS_REFERENCE_ERROR_CODES,
   IbisReferenceError,
   resolveIbisReferenceVoltages,

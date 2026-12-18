@@ -134,6 +134,25 @@ interface IbisWaveform {
         minimumVoltage: number | null,
         maximumVoltage: number | null
     ]>;
+    /**
+     * The [Composite Current] that follows this waveform: the current into the
+     * pullup (power) rail over the same edge, pre-driver current included. The
+     * converter does not apply it; see IbisPowerAware.
+     */
+    compositeCurrent?: IbisTable;
+}
+/**
+ * IBIS 5.0 power-aware data of a driver. [ISSO PU] and [ISSO PD] give the
+ * effective pullup and pulldown current against the shift of their rail from
+ * its nominal voltage. With [Composite Current] they describe how the driver
+ * responds to rail noise and how much current it draws from the rail. The
+ * converter does not apply them: its output is exact only while the die
+ * rails of a driving buffer hold their nominal voltages. Conversion is
+ * refused where the converter's own package model lets such a rail move.
+ */
+interface IbisPowerAware {
+    issoPullup?: IbisTable;
+    issoPulldown?: IbisTable;
 }
 /**
  * Die capacitance split by the rail each part returns to, from
@@ -184,6 +203,8 @@ interface IbisBuffer {
     receiverThresholds?: IbisReceiverThresholds;
     /** [Add Submodel] entries whose clamp tables are summed into this model's. */
     submodels?: IbisAddedSubmodel[];
+    /** [ISSO PU] and [ISSO PD], when the model gives them. */
+    powerAware?: IbisPowerAware;
     waveforms: IbisWaveform[];
 }
 interface IbisPackagePin {
@@ -571,4 +592,4 @@ declare function resolveIbisReferences({ component, pin, pinToSourcePort, explic
     };
 }): ResolvedIbisReferencePorts;
 
-export { CONVERTER_VERSION, type ConvertedBuffer, type ConvertedGeneralIbisComponent, type ConvertedIbisComponent, type CoupledPackageModel, type DieCapacitance, IBIS_REFERENCE_ERROR_CODES, type IbisAddedSubmodel, type IbisBitsStimulus, type IbisBuffer, type IbisBufferDieRails, type IbisCapacitanceByRail, type IbisClock, type IbisComponent, type IbisConversionMetadata, type IbisCorner, type IbisDocument, IbisError, type IbisFetch, type IbisModelConfig, type IbisModelConversionOptions, type IbisModelDefinition, type IbisPackageDieRails, type IbisPackagePin, type IbisPackageRailBranch, type IbisPackageRailPin, type IbisPackageRails, type IbisPinBinding, type IbisPinRunState, type IbisRailRole, type IbisRamp, type IbisRampRatio, type IbisRange, type IbisReceiverThresholds, IbisReferenceError, type IbisReferencePorts, type IbisReferenceVoltages, type IbisRunConfig, type IbisSource, type IbisTable, type IbisTimeInput, type IbisWaveform, type LogicalSchedule, type LogicalTransition, type PackageModel, type RailCapacitance, type ResolvedIbisReferencePorts, type WaveformTailTruncation, bitWeights, bufferTables, buildCoupledPackageSpiceElements, clockWeights, convertIbisBuffer, convertIbisComponentToSpice, convertIbisModelToSpice, cornerValue, createIbisModelResolver, formatCapacitanceSignWarnings, ibisNumber, ibisTimeSeconds, interpolate, loadIbisDefinitionSource, loadIbisSource, logicalBitSchedule, parseIbis, reducePackageMatrices, resolveCoupledPackage, resolveIbisModel, resolveIbisReferenceVoltages, resolveIbisReferences, seconds, sourceHash, spiceNumber, switchingWeights };
+export { CONVERTER_VERSION, type ConvertedBuffer, type ConvertedGeneralIbisComponent, type ConvertedIbisComponent, type CoupledPackageModel, type DieCapacitance, IBIS_REFERENCE_ERROR_CODES, type IbisAddedSubmodel, type IbisBitsStimulus, type IbisBuffer, type IbisBufferDieRails, type IbisCapacitanceByRail, type IbisClock, type IbisComponent, type IbisConversionMetadata, type IbisCorner, type IbisDocument, IbisError, type IbisFetch, type IbisModelConfig, type IbisModelConversionOptions, type IbisModelDefinition, type IbisPackageDieRails, type IbisPackagePin, type IbisPackageRailBranch, type IbisPackageRailPin, type IbisPackageRails, type IbisPinBinding, type IbisPinRunState, type IbisPowerAware, type IbisRailRole, type IbisRamp, type IbisRampRatio, type IbisRange, type IbisReceiverThresholds, IbisReferenceError, type IbisReferencePorts, type IbisReferenceVoltages, type IbisRunConfig, type IbisSource, type IbisTable, type IbisTimeInput, type IbisWaveform, type LogicalSchedule, type LogicalTransition, type PackageModel, type RailCapacitance, type ResolvedIbisReferencePorts, type WaveformTailTruncation, bitWeights, bufferTables, buildCoupledPackageSpiceElements, clockWeights, convertIbisBuffer, convertIbisComponentToSpice, convertIbisModelToSpice, cornerValue, createIbisModelResolver, formatCapacitanceSignWarnings, ibisNumber, ibisTimeSeconds, interpolate, loadIbisDefinitionSource, loadIbisSource, logicalBitSchedule, parseIbis, reducePackageMatrices, resolveCoupledPackage, resolveIbisModel, resolveIbisReferenceVoltages, resolveIbisReferences, seconds, sourceHash, spiceNumber, switchingWeights };
