@@ -10,13 +10,15 @@ test("differential [Receiver Thresholds] are read and leave the netlist unchange
     }),
   )
   const without = parseIbis(inputModelSource({}))
-  expect(withThresholds.getBuffer("RX").receiverThresholds?.values).toEqual({
+  expect(
+    withThresholds.getBuffer("RX").receiverThresholds?.subparameters,
+  ).toEqual({
     vcross_low: 0.46,
     vcross_high: 0.74,
     vdiff_ac: 0.18,
     tdiffslew_ac: 1e-8,
   })
-  expect(convertIbisBuffer(withThresholds, "RX", { mode: "input" }).source).toBe(
-    convertIbisBuffer(without, "RX", { mode: "input" }).source,
-  )
+  expect(
+    convertIbisBuffer(withThresholds, "RX", { mode: "input" }).source,
+  ).toBe(convertIbisBuffer(without, "RX", { mode: "input" }).source)
 })
