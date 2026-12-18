@@ -59,6 +59,12 @@ export interface IbisReceiverThresholds {
   referenceSupply?: string
 }
 
+/** One [Add Submodel] row: the submodel's name and the mode it is active in. */
+export interface IbisAddedSubmodel {
+  name: string
+  mode: "non-driving" | "all"
+}
+
 export interface IbisBuffer {
   name: string
   type: string
@@ -81,6 +87,8 @@ export interface IbisBuffer {
   externalReference?: IbisRange
   ramp?: IbisRamp
   receiverThresholds?: IbisReceiverThresholds
+  /** [Add Submodel] entries whose clamp tables are summed into this model's. */
+  submodels?: IbisAddedSubmodel[]
   waveforms: IbisWaveform[]
 }
 

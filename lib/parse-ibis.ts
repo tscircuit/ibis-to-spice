@@ -1,6 +1,8 @@
 import { lines, sections, type Section } from "./ibis-sections"
 import { parsePackageModel } from "./package-model"
+import { sumIbisTables } from "./sum-ibis-tables"
 import type {
+  IbisAddedSubmodel,
   IbisBuffer,
   IbisCapacitanceByRail,
   IbisComponent,
@@ -229,7 +231,124 @@ function receiverThresholds({
   return thresholds
 }
 
-function parseBuffer(name: string, text: string): IbisBuffer {
+/** The static clamp tables of a Dynamic_clamp [Submodel]. */
+interface ClampSubmodel {
+  powerClamp?: IbisTable
+  groundClamp?: IbisTable
+}
+
+/**
+ * Read a [Submodel] that is a Dynamic_clamp with only static [POWER Clamp]
+ * and [GND Clamp] tables, such as on-die termination. Pulse tables, other
+ * submodel types and other keywords are refused.
+ */
+function parseClampSubmodel({
+  name,
+  text,
+}: {
+  name: string
+  text: string
+}): ClampSubmodel {
+  const [head, ...rest] = sections(text)
+  const type = parameters(head).submodel_type?.[0]?.toLowerCase()
+  if (type !== "dynamic_clamp")
+    throw new IbisError(
+      "unsupported_submodel",
+      `${name}: Submodel_type ${type ?? "(missing)"} is not supported; only Dynamic_clamp`,
+    )
+  const submodel: ClampSubmodel = {}
+  for (const section of rest) {
+    if (section.key === "power clamp") {
+      submodel.powerClamp = table(section)
+      continue
+    }
+    if (section.key === "gnd clamp") {
+      submodel.groundClamp = table(section)
+      continue
+    }
+    throw new IbisError(
+      "unsupported_submodel",
+      `${name}: [${section.key}] in a submodel is not supported; only static clamp tables`,
+    )
+  }
+  if (!submodel.powerClamp && !submodel.groundClamp)
+    throw new IbisError(
+      "unsupported_submodel",
+      `${name}: submodel has no clamp table`,
+    )
+  return submodel
+}
+
+/** Read the rows of an [Add Submodel] keyword. */
+function addedSubmodels({
+  name,
+  section,
+}: {
+  name: string
+  section: Section
+}): IbisAddedSubmodel[] {
+  return lines(section.body).map((line) => {
+    const [submodel, modeToken] = line.split(/\s+/)
+    const mode = modeToken?.toLowerCase()
+    if (mode !== "non-driving" && mode !== "all")
+      throw new IbisError(
+        "unsupported_submodel",
+        `${name}: [Add Submodel] ${submodel} mode ${modeToken ?? "(missing)"} is not supported; only Non-Driving or All`,
+      )
+    return { name: submodel, mode }
+  })
+}
+
+/**
+ * An Input model never drives, so a Non-Driving or All submodel is always
+ * active: its clamp currents add to the model's own clamp tables, which
+ * share their references. Other model types are refused, because whether a
+ * Non-Driving submodel is active depends on whether the buffer drives.
+ */
+function withSubmodelClamps({
+  buffer,
+  submodels,
+  submodelText,
+}: {
+  buffer: IbisBuffer
+  submodels: IbisAddedSubmodel[]
+  submodelText: Record<string, string>
+}): IbisBuffer {
+  if (buffer.type !== "input")
+    throw new IbisError(
+      "unsupported_submodel",
+      `${buffer.name}: [Add Submodel] is supported only for Input models, not Model_type ${buffer.type}`,
+    )
+  const power: IbisTable[] = []
+  const ground: IbisTable[] = []
+  if (buffer.powerClamp) power.push(buffer.powerClamp)
+  if (buffer.groundClamp) ground.push(buffer.groundClamp)
+  for (const added of submodels) {
+    const text = submodelText[added.name]
+    if (!text)
+      throw new IbisError(
+        "missing_submodel",
+        `${buffer.name}: [Submodel] ${added.name} was not found`,
+      )
+    const submodel = parseClampSubmodel({ name: added.name, text })
+    if (submodel.powerClamp) power.push(submodel.powerClamp)
+    if (submodel.groundClamp) ground.push(submodel.groundClamp)
+  }
+  const next: IbisBuffer = { ...buffer, submodels }
+  if (power.length > 0) next.powerClamp = sumIbisTables({ tables: power })
+  if (ground.length > 0) next.groundClamp = sumIbisTables({ tables: ground })
+  return next
+}
+
+function parseBuffer({
+  name,
+  text,
+  submodelText,
+}: {
+  name: string
+  text: string
+  submodelText: Record<string, string>
+}): IbisBuffer {
   const parsed = sections(text)
   const first = parameters(parsed[0])
   const die = dieCapacitance({ name, fields: first })
@@ -260,6 +379,7 @@ function parseBuffer(name: string, text: string): IbisBuffer {
     "power clamp": "powerClamp",
     "gnd clamp": "groundClamp",
   }
+  const submodels: IbisAddedSubmodel[] = []
   for (const section of parsed) {
     const supported = [
       "model",
@@ -280,6 +400,7 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       "ramp",
       "c comp corner",
       "receiver thresholds",
+      "add submodel",
       "end model data",
     ]
     if (!supported.includes(section.key))
@@ -301,6 +422,8 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       if (corners.capacitanceByRail)
         buffer.capacitanceByRail = corners.capacitanceByRail
     }
+    if (section.key === "add submodel")
+      submodels.push(...addedSubmodels({ name, section }))
     if (section.key === "receiver thresholds")
       buffer.receiverThresholds = receiverThresholds({ name, section })
     if (section.key === "ramp") {
@@ -354,7 +477,8 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       buffer.waveforms.push(waveform)
     }
   }
-  return buffer
+  if (submodels.length === 0) return buffer
+  return withSubmodelClamps({ buffer, submodels, submodelText })
 }
 
 /** Parse metadata once, then parse only selected buffers; large vendor files stay usable. */
@@ -375,12 +499,13 @@ export function parseIbis(text: string): IbisDocument {
     throw new IbisError("invalid_ibis", "Expected an IBIS text file")
   const headers = [
     ...text.matchAll(
-      /^[ \t]*\[(component|model|model[ _]selector|define[ _]package[ _]model|end)\][ \t]*([^\r\n]*)/gim,
+      /^[ \t]*\[(component|model|model[ _]selector|submodel|define[ _]package[ _]model|end)\][ \t]*([^\r\n]*)/gim,
     ),
   ]
   const components: Record<string, IbisComponent> = Object.create(null)
   const selectors: Record<string, string[]> = Object.create(null)
   const modelText: Record<string, string> = Object.create(null)
+  const submodelText: Record<string, string> = Object.create(null)
   const packageDefinitions = new Map<string, string[]>()
   for (let i = 0; i < headers.length; i++) {
     const header = headers[i]
@@ -398,6 +523,14 @@ export function parseIbis(text: string): IbisDocument {
       if (modelText[name])
         throw new IbisError("duplicate_model", `Duplicate IBIS buffer: ${name}`)
       modelText[name] = block
+    }
+    if (key === "submodel") {
+      if (submodelText[name])
+        throw new IbisError(
+          "duplicate_submodel",
+          `Duplicate IBIS submodel: ${name}`,
+        )
+      submodelText[name] = block
     }
     if (key === "model selector")
       selectors[name] = lines(block.slice(header[0].length)).map(
@@ -497,7 +630,7 @@ export function parseIbis(text: string): IbisDocument {
           "missing_model",
           `IBIS buffer ${name} was not found`,
         )
-      return parseBuffer(name, modelText[name])
+      return parseBuffer({ name, text: modelText[name], submodelText })
     },
   }
 }
