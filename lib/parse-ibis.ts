@@ -143,10 +143,10 @@ const SPLIT_C_COMP_FIELDS: Record<string, keyof IbisCapacitanceByRail> = {
 function sumRanges(ranges: IbisRange[]): IbisRange {
   return [0, 1, 2].map((index) => {
     let total = 0
-    for (const values of ranges) {
-      const value = values[index]
-      if (value === null) return null
-      total += value
+    for (const part of ranges) {
+      const partFarads = part[index]
+      if (partFarads === null) return null
+      total += partFarads
     }
     return total
   }) as IbisRange

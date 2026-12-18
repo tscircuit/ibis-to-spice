@@ -438,10 +438,10 @@ var SPLIT_C_COMP_FIELDS = {
 function sumRanges(ranges) {
   return [0, 1, 2].map((index) => {
     let total = 0;
-    for (const values of ranges) {
-      const value = values[index];
-      if (value === null) return null;
-      total += value;
+    for (const part of ranges) {
+      const partFarads = part[index];
+      if (partFarads === null) return null;
+      total += partFarads;
     }
     return total;
   });
@@ -1009,9 +1009,9 @@ function railCapacitances({
     ["gc", parts.groundClamp, "C_comp_gnd_clamp"]
   ];
   const capacitances = [];
-  for (const [key, values, field] of rails) {
-    if (!values) continue;
-    capacitances.push({ key, farads: cornerValue(values, corner, field) });
+  for (const [key, partRange, field] of rails) {
+    if (!partRange) continue;
+    capacitances.push({ key, farads: cornerValue(partRange, corner, field) });
   }
   return capacitances;
 }
