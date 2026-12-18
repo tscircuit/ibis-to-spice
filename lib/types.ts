@@ -48,6 +48,17 @@ export interface IbisCapacitanceByRail {
   groundClamp?: IbisRange
 }
 
+/**
+ * [Receiver Thresholds]: each numeric field (Vth, Vinh_ac, Vcross_low,
+ * Tslew_ac, ...) by its lowercase name, in volts, seconds or volts per volt,
+ * and the rail named by Reference_supply. The converter does not use them;
+ * a caller that judges received levels can.
+ */
+export interface IbisReceiverThresholds {
+  values: Record<string, number>
+  referenceSupply?: string
+}
+
 export interface IbisBuffer {
   name: string
   type: string
@@ -69,6 +80,7 @@ export interface IbisBuffer {
   groundClampReference?: IbisRange
   externalReference?: IbisRange
   ramp?: IbisRamp
+  receiverThresholds?: IbisReceiverThresholds
   waveforms: IbisWaveform[]
 }
 
