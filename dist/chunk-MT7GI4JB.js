@@ -331,6 +331,51 @@ function parsePackageModel({
   };
 }
 
+// lib/sum-ibis-tables.ts
+function currentAt({
+  table: table2,
+  x,
+  column
+}) {
+  if (x <= table2[0][0]) return table2[0][column];
+  const last = table2[table2.length - 1];
+  if (x >= last[0]) return last[column];
+  for (let i = 1; i < table2.length; i++) {
+    const [x1] = table2[i];
+    if (x > x1) continue;
+    const [x0] = table2[i - 1];
+    const y0 = table2[i - 1][column];
+    const y1 = table2[i][column];
+    if (y0 === null || y1 === null) return null;
+    return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+  }
+  return last[column];
+}
+function hasColumn({
+  table: table2,
+  column
+}) {
+  return table2.every((row) => row[column] !== null);
+}
+function sumIbisTables({ tables }) {
+  const voltages = [
+    ...new Set(tables.flatMap((table2) => table2.map((row) => row[0])))
+  ].sort((a, b) => a - b);
+  const columns = [1, 2, 3];
+  const complete = columns.map(
+    (column) => tables.every((table2) => hasColumn({ table: table2, column }))
+  );
+  return voltages.map((x) => {
+    const currents = columns.map((column, index) => {
+      if (!complete[index]) return null;
+      let total = 0;
+      for (const table2 of tables) total += currentAt({ table: table2, x, column });
+      return total;
+    });
+    return [x, ...currents];
+  });
+}
+
 // lib/parse-ibis.ts
 var IbisError = class extends Error {
   constructor(code, message) {
@@ -498,7 +543,89 @@ function receiverThresholds({
   }
   return thresholds;
 }
-function parseBuffer(name, text) {
+function parseClampSubmodel({
+  name,
+  text
+}) {
+  const [head, ...rest] = sections(text);
+  const type = parameters(head).submodel_type?.[0]?.toLowerCase();
+  if (type !== "dynamic_clamp")
+    throw new IbisError(
+      "unsupported_submodel",
+      `${name}: Submodel_type ${type ?? "(missing)"} is not supported; only Dynamic_clamp`
+    );
+  const submodel = {};
+  for (const section of rest) {
+    if (section.key === "power clamp") {
+      submodel.powerClamp = table(section);
+      continue;
+    }
+    if (section.key === "gnd clamp") {
+      submodel.groundClamp = table(section);
+      continue;
+    }
+    throw new IbisError(
+      "unsupported_submodel",
+      `${name}: [${section.key}] in a submodel is not supported; only static clamp tables`
+    );
+  }
+  if (!submodel.powerClamp && !submodel.groundClamp)
+    throw new IbisError(
+      "unsupported_submodel",
+      `${name}: submodel has no clamp table`
+    );
+  return submodel;
+}
+function addedSubmodels({
+  name,
+  section
+}) {
+  return lines(section.body).map((line) => {
+    const [submodel, modeToken] = line.split(/\s+/);
+    const mode = modeToken?.toLowerCase();
+    if (mode !== "non-driving" && mode !== "all")
+      throw new IbisError(
+        "unsupported_submodel",
+        `${name}: [Add Submodel] ${submodel} mode ${modeToken ?? "(missing)"} is not supported; only Non-Driving or All`
+      );
+    return { name: submodel, mode };
+  });
+}
+function withSubmodelClamps({
+  buffer,
+  submodels,
+  submodelText
+}) {
+  if (buffer.type !== "input")
+    throw new IbisError(
+      "unsupported_submodel",
+      `${buffer.name}: [Add Submodel] is supported only for Input models, not Model_type ${buffer.type}`
+    );
+  const power = [];
+  const ground = [];
+  if (buffer.powerClamp) power.push(buffer.powerClamp);
+  if (buffer.groundClamp) ground.push(buffer.groundClamp);
+  for (const added of submodels) {
+    const text = submodelText[added.name];
+    if (!text)
+      throw new IbisError(
+        "missing_submodel",
+        `${buffer.name}: [Submodel] ${added.name} was not found`
+      );
+    const submodel = parseClampSubmodel({ name: added.name, text });
+    if (submodel.powerClamp) power.push(submodel.powerClamp);
+    if (submodel.groundClamp) ground.push(submodel.groundClamp);
+  }
+  const next = { ...buffer, submodels };
+  if (power.length > 0) next.powerClamp = sumIbisTables({ tables: power });
+  if (ground.length > 0) next.groundClamp = sumIbisTables({ tables: ground });
+  return next;
+}
+function parseBuffer({
+  name,
+  text,
+  submodelText
+}) {
   const parsed = sections(text);
   const first = parameters(parsed[0]);
   const die = dieCapacitance({ name, fields: first });
@@ -529,6 +656,7 @@ function parseBuffer(name, text) {
     "power clamp": "powerClamp",
     "gnd clamp": "groundClamp"
   };
+  const submodels = [];
   for (const section of parsed) {
     const supported = [
       "model",
@@ -549,6 +677,7 @@ function parseBuffer(name, text) {
       "ramp",
       "c comp corner",
       "receiver thresholds",
+      "add submodel",
       "end model data"
     ];
     if (!supported.includes(section.key))
@@ -567,6 +696,8 @@ function parseBuffer(name, text) {
       if (corners.capacitanceByRail)
         buffer.capacitanceByRail = corners.capacitanceByRail;
     }
+    if (section.key === "add submodel")
+      submodels.push(...addedSubmodels({ name, section }));
     if (section.key === "receiver thresholds")
       buffer.receiverThresholds = receiverThresholds({ name, section });
     if (section.key === "ramp") {
@@ -620,7 +751,8 @@ function parseBuffer(name, text) {
       buffer.waveforms.push(waveform);
     }
   }
-  return buffer;
+  if (submodels.length === 0) return buffer;
+  return withSubmodelClamps({ buffer, submodels, submodelText });
 }
 function parseIbis(text) {
   text = text.replace(/^\uFEFF/, "");
@@ -636,12 +768,13 @@ function parseIbis(text) {
     throw new IbisError("invalid_ibis", "Expected an IBIS text file");
   const headers = [
     ...text.matchAll(
-      /^[ \t]*\[(component|model|model[ _]selector|define[ _]package[ _]model|end)\][ \t]*([^\r\n]*)/gim
+      /^[ \t]*\[(component|model|model[ _]selector|submodel|define[ _]package[ _]model|end)\][ \t]*([^\r\n]*)/gim
     )
   ];
   const components = /* @__PURE__ */ Object.create(null);
   const selectors = /* @__PURE__ */ Object.create(null);
   const modelText = /* @__PURE__ */ Object.create(null);
+  const submodelText = /* @__PURE__ */ Object.create(null);
   const packageDefinitions = /* @__PURE__ */ new Map();
   for (let i = 0; i < headers.length; i++) {
     const header = headers[i];
@@ -658,6 +791,14 @@ function parseIbis(text) {
       if (modelText[name])
         throw new IbisError("duplicate_model", `Duplicate IBIS buffer: ${name}`);
       modelText[name] = block;
+    }
+    if (key === "submodel") {
+      if (submodelText[name])
+        throw new IbisError(
+          "duplicate_submodel",
+          `Duplicate IBIS submodel: ${name}`
+        );
+      submodelText[name] = block;
     }
     if (key === "model selector")
       selectors[name] = lines(block.slice(header[0].length)).map(
@@ -752,7 +893,7 @@ function parseIbis(text) {
           "missing_model",
           `IBIS buffer ${name} was not found`
         );
-      return parseBuffer(name, modelText[name]);
+      return parseBuffer({ name, text: modelText[name], submodelText });
     }
   };
 }
