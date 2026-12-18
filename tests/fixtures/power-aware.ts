@@ -39,7 +39,7 @@ export function withPowerAwareKeywords({
       /\[(Rising|Falling) Waveform\][^[]*/g,
       (block, kind: string) =>
         `${block}[Composite Current]\n| time I(typ) I(min) I(max)\n` +
-        `0n 1m 1m 1m\n0.4n ${kind === "Rising" ? 20 : 5}m 19m 21m\n4n 1m 1m 1m\n`,
+        `0n 1m 1m 1m\n1n ${kind === "Rising" ? 20 : 5}m 19m 21m\n4n 1m 1m 1m\n`,
     )
   return text
 }

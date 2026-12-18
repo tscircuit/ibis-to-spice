@@ -124,6 +124,33 @@ function parameters(section: Section): Record<string, string[]> {
   )
 }
 
+/**
+ * Attach a [Composite Current] table to the waveform it follows. It belongs
+ * to the [Rising Waveform] or [Falling Waveform] directly above it.
+ */
+function compositeCurrent({
+  name,
+  previous,
+  buffer,
+  section,
+}: {
+  name: string
+  previous: string
+  buffer: IbisBuffer
+  section: Section
+}) {
+  const waveform = buffer.waveforms.at(-1)
+  if (
+    !waveform ||
+    !["rising waveform", "falling waveform"].includes(previous)
+  )
+    throw new IbisError(
+      "invalid_composite_current",
+      `${name}: [Composite Current] must follow a [Rising Waveform] or [Falling Waveform]`,
+    )
+  waveform.compositeCurrent = table(section)
+}
+
 function parseBuffer(name: string, text: string): IbisBuffer {
   const parsed = sections(text)
   const first = parameters(parsed[0])
@@ -158,6 +185,7 @@ function parseBuffer(name: string, text: string): IbisBuffer {
     "power clamp": "powerClamp",
     "gnd clamp": "groundClamp",
   }
+  let previousKey = ""
   for (const section of parsed) {
     const supported = [
       "model",
@@ -176,6 +204,9 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       "rising waveform",
       "falling waveform",
       "ramp",
+      "isso pu",
+      "isso pd",
+      "composite current",
       "end model data",
     ]
     if (!supported.includes(section.key))
@@ -190,6 +221,13 @@ function parseBuffer(name: string, text: string): IbisBuffer {
     if (tables[section.key])
       (buffer as unknown as Record<string, unknown>)[tables[section.key]] =
         table(section)
+    if (section.key === "isso pu" || section.key === "isso pd") {
+      const field = section.key === "isso pu" ? "issoPullup" : "issoPulldown"
+      buffer.powerAware = { ...buffer.powerAware, [field]: table(section) }
+    }
+    if (section.key === "composite current")
+      compositeCurrent({ name, previous: previousKey, buffer, section })
+    previousKey = section.key
     if (section.key === "ramp") {
       const fields = parameters(section)
       buffer.ramp = {
