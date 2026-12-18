@@ -54,7 +54,7 @@ export function resolveRailReferences({
       ) {
         throw new IbisError(
           "invalid_package",
-          `${port}: incompatible IBIS die voltages`,
+          `${port}: incompatible IBIS die voltages ${previous.voltageVolts} V and ${voltageVolts} V at the ${corner} corner; set dieRailVoltages to choose one`,
         )
       }
       if (voltageVolts === undefined) voltageVolts = previous?.voltageVolts

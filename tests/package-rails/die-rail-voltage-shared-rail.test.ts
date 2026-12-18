@@ -32,7 +32,8 @@ test("a die rail voltage sets a rail whose models disagree at a corner", () => {
   }
   assert.throws(() => convertIbisModelToSpice(text, maximum, run), {
     code: "invalid_package",
-    message: /VDD: incompatible IBIS die voltages/,
+    message:
+      "VDD: incompatible IBIS die voltages 1.575 V and 1.65 V at the maximum corner; set dieRailVoltages to choose one",
   })
   const set = convertIbisModelToSpice(
     text,
