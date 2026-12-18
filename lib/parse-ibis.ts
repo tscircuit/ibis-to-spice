@@ -124,6 +124,33 @@ function parameters(section: Section): Record<string, string[]> {
   )
 }
 
+/**
+ * [C Comp Corner] gives C_comp for the typ, slow and fast corners, the same
+ * columns the converter's typical, minimum and maximum corners read. It takes
+ * precedence over the C_comp parameter under [Model], whose minimum and
+ * maximum columns are the smallest and largest values instead.
+ */
+function cCompCorner({
+  name,
+  section,
+}: {
+  name: string
+  section: Section
+}): IbisRange {
+  const fields = parameters(section)
+  if (Object.keys(fields).some((key) => key.startsWith("c_comp_")))
+    throw new IbisError(
+      "unsupported_feature",
+      `${name}: split C_comp parameters are not supported`,
+    )
+  if (!fields.c_comp)
+    throw new IbisError(
+      "invalid_c_comp_corner",
+      `${name}: [C Comp Corner] has no C_comp row`,
+    )
+  return range(fields.c_comp)
+}
+
 function parseBuffer(name: string, text: string): IbisBuffer {
   const parsed = sections(text)
   const first = parameters(parsed[0])
@@ -176,6 +203,7 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       "rising waveform",
       "falling waveform",
       "ramp",
+      "c comp corner",
       "end model data",
     ]
     if (!supported.includes(section.key))
@@ -190,6 +218,8 @@ function parseBuffer(name: string, text: string): IbisBuffer {
     if (tables[section.key])
       (buffer as unknown as Record<string, unknown>)[tables[section.key]] =
         table(section)
+    if (section.key === "c comp corner")
+      buffer.capacitance = cCompCorner({ name, section })
     if (section.key === "ramp") {
       const fields = parameters(section)
       buffer.ramp = {
