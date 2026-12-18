@@ -324,8 +324,28 @@ export function clockWeights(
         samples.at(-1)![1],
         samples.at(-1)![2],
       ])
-    for (const [t, ku, kd] of converted.weights[edge])
+    const weights = converted.weights[edge]
+    for (const [t, ku, kd] of weights)
       if (start + t <= duration) samples.push([start + t, ku, kd])
+    const relativeEnd = duration - start
+    if (
+      relativeEnd > weights[0][0] &&
+      relativeEnd < weights.at(-1)![0] &&
+      samples.length > 0 &&
+      samples.at(-1)![0] < duration
+    ) {
+      samples.push([
+        duration,
+        interpolate(
+          weights.map(([t, ku]) => [t, ku]),
+          relativeEnd,
+        ),
+        interpolate(
+          weights.map(([t, , kd]) => [t, kd]),
+          relativeEnd,
+        ),
+      ])
+    }
   }
   return samples
 }
