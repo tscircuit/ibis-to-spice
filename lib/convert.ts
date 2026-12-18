@@ -194,9 +194,9 @@ function railCapacitances({
     ["gc", parts.groundClamp, "C_comp_gnd_clamp"],
   ] as const
   const capacitances: RailCapacitance[] = []
-  for (const [key, values, field] of rails) {
-    if (!values) continue
-    capacitances.push({ key, farads: cornerValue(values, corner, field) })
+  for (const [key, partRange, field] of rails) {
+    if (!partRange) continue
+    capacitances.push({ key, farads: cornerValue(partRange, corner, field) })
   }
   return capacitances
 }

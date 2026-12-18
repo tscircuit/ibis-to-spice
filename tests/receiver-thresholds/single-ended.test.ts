@@ -19,7 +19,7 @@ test("single-ended [Receiver Thresholds] are read with units and comments", () =
     }),
   ).getBuffer("RX")
   expect(buffer.receiverThresholds).toEqual({
-    values: {
+    subparameters: {
       vth: 0.6,
       vth_min: 0.588,
       vinh_ac: 0.09,

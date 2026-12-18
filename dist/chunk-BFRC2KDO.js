@@ -483,10 +483,10 @@ var SPLIT_C_COMP_FIELDS = {
 function sumRanges(ranges) {
   return [0, 1, 2].map((index) => {
     let total = 0;
-    for (const values of ranges) {
-      const value = values[index];
-      if (value === null) return null;
-      total += value;
+    for (const part of ranges) {
+      const partFarads = part[index];
+      if (partFarads === null) return null;
+      total += partFarads;
     }
     return total;
   });
@@ -526,7 +526,7 @@ function receiverThresholds({
   name,
   section
 }) {
-  const thresholds = { values: {} };
+  const thresholds = { subparameters: {} };
   for (const [key, tokens] of Object.entries(parameters(section))) {
     if (!tokens[0])
       throw new IbisError(
@@ -537,9 +537,9 @@ function receiverThresholds({
       thresholds.referenceSupply = tokens[0].toLowerCase();
       continue;
     }
-    const value = ibisNumber(tokens[0]);
-    if (value === null) continue;
-    thresholds.values[key] = value;
+    const quantity = ibisNumber(tokens[0]);
+    if (quantity === null) continue;
+    thresholds.subparameters[key] = quantity;
   }
   return thresholds;
 }
@@ -1150,9 +1150,9 @@ function railCapacitances({
     ["gc", parts.groundClamp, "C_comp_gnd_clamp"]
   ];
   const capacitances = [];
-  for (const [key, values, field] of rails) {
-    if (!values) continue;
-    capacitances.push({ key, farads: cornerValue(values, corner, field) });
+  for (const [key, partRange, field] of rails) {
+    if (!partRange) continue;
+    capacitances.push({ key, farads: cornerValue(partRange, corner, field) });
   }
   return capacitances;
 }

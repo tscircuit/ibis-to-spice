@@ -49,13 +49,13 @@ export interface IbisCapacitanceByRail {
 }
 
 /**
- * [Receiver Thresholds]: each numeric field (Vth, Vinh_ac, Vcross_low,
- * Tslew_ac, ...) by its lowercase name, in volts, seconds or volts per volt,
- * and the rail named by Reference_supply. The converter does not use them;
- * a caller that judges received levels can.
+ * [Receiver Thresholds]: each numeric subparameter (Vth, Vinh_ac,
+ * Vcross_low, Tslew_ac, ...) by its lowercase name, in volts, seconds or
+ * volts per volt, and the rail named by Reference_supply. The converter does
+ * not use them; a caller that judges received levels can.
  */
 export interface IbisReceiverThresholds {
-  values: Record<string, number>
+  subparameters: Record<string, number>
   referenceSupply?: string
 }
 
