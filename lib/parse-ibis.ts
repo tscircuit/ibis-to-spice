@@ -40,12 +40,12 @@ export function ibisNumber(token: string): number | null {
     f: 1e-15,
   }
   const suffix = match[2]
-  if (!/^[TGMkmunpf]?(?:V|A|[Oo]hms?|F|H|s)?$/.test(suffix))
+  if (!/^[TGMkmunpf]?(?:V|A|[Oo]hms?|F|H|[sS])?$/.test(suffix))
     throw new IbisError(
       "invalid_number",
       `Unsupported IBIS numeric suffix: ${token}`,
     )
-  // Units such as V, A, ohms, F, H and s may follow a scale prefix.
+  // Units such as V, A, ohms, F, H and s (or S) may follow a scale prefix.
   const factor = scales[suffix[0]] ?? 1
   const value = Number(match[1]) * factor
   if (!Number.isFinite(value))
