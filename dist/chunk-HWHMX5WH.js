@@ -431,12 +431,12 @@ function parameters(section) {
 }
 function compositeCurrent({
   name,
-  previous,
+  previousKey,
   buffer,
   section
 }) {
   const waveform = buffer.waveforms.at(-1);
-  if (!waveform || !["rising waveform", "falling waveform"].includes(previous))
+  if (!waveform || !["rising waveform", "falling waveform"].includes(previousKey))
     throw new IbisError(
       "invalid_composite_current",
       `${name}: [Composite Current] must follow a [Rising Waveform] or [Falling Waveform]`
@@ -515,7 +515,7 @@ function parseBuffer(name, text) {
       buffer.powerAware = { ...buffer.powerAware, [field]: table(section) };
     }
     if (section.key === "composite current")
-      compositeCurrent({ name, previous: previousKey, buffer, section });
+      compositeCurrent({ name, previousKey, buffer, section });
     previousKey = section.key;
     if (section.key === "ramp") {
       const fields = parameters(section);
