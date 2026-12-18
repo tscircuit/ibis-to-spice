@@ -481,7 +481,7 @@ function receiverThresholds({
   name,
   section
 }) {
-  const thresholds = { values: {} };
+  const thresholds = { subparameters: {} };
   for (const [key, tokens] of Object.entries(parameters(section))) {
     if (!tokens[0])
       throw new IbisError(
@@ -492,9 +492,9 @@ function receiverThresholds({
       thresholds.referenceSupply = tokens[0].toLowerCase();
       continue;
     }
-    const value = ibisNumber(tokens[0]);
-    if (value === null) continue;
-    thresholds.values[key] = value;
+    const quantity = ibisNumber(tokens[0]);
+    if (quantity === null) continue;
+    thresholds.subparameters[key] = quantity;
   }
   return thresholds;
 }
