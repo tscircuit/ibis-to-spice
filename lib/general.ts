@@ -5,6 +5,7 @@ import {
   usesSignalSeriesOnly,
 } from "./package-conversion"
 import { describePackageRails } from "./package-rail-metadata"
+import { checkPowerAwareRails } from "./power-aware"
 import { resolvePackageRailOptions } from "./package-rail-options"
 import { scheduleSwitchingCoefficients } from "./switching-coefficients"
 import type {
@@ -510,11 +511,25 @@ export function convertIbisModelToSpice(
   if (extendedPackage)
     lines.push(...extendedPackage.elements.map((stamp) => stamp.card))
   lines.push(`.ends ${name}`)
+  const packageRails = describePackageRails({
+    rails,
+    pins,
+    mappedPins: packageData.mappedPins,
+    extendedPackage,
+    dieRails: railOptions.dieRails,
+    ballCounts: railOptions.ballCounts,
+  })
+  const powerAwareWarnings = checkPowerAwareRails({
+    pins,
+    buffers: convertedBuffers.map((converted) => converted.buffer),
+    packageRails,
+  })
   const warnings = [...omissions]
   if (tails.length) warnings.push(SETTLED_TAIL_WARNING)
   if (extendedPackage) warnings.push(...extendedPackage.warnings)
   else if (definition.packagePolicy === "vendor")
     warnings.push(packageWarning(railOptions.dieRails))
+  warnings.push(...powerAwareWarnings)
   return {
     source: [...lines, ...buffers].join("\n") + "\n",
     spicePinMapping: mapping,
@@ -524,14 +539,7 @@ export function convertIbisModelToSpice(
       ...metadata,
       packageData: extendedPackage?.data || metadata.packageData,
       ...(tails.length ? { switchingTails: tails } : {}),
-      packageRails: describePackageRails({
-        rails,
-        pins,
-        mappedPins: packageData.mappedPins,
-        extendedPackage,
-        dieRails: railOptions.dieRails,
-        ballCounts: railOptions.ballCounts,
-      }),
+      packageRails,
     },
   }
 }

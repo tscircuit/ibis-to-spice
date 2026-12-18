@@ -1,6 +1,7 @@
 import { sha256 } from "@noble/hashes/sha256"
 import { bytesToHex } from "@noble/hashes/utils"
 import { cornerValue, IbisError, parseIbis } from "./parse-ibis"
+import { powerAwareKeywords, powerAwareWarning } from "./power-aware"
 import { resolveIbisReferenceVoltages } from "./references"
 import type {
   ConvertedBuffer,
@@ -435,6 +436,9 @@ export function convertIbisComponentToSpice(
     `.subckt ${name} ${entries.map((_, i) => `PAD${i}`).join(" ")} VDD VSS`,
   ]
   const usedPins = new Set<string>()
+  // The VDD and VSS terminals are the caller's supply, so power-aware data
+  // that is not applied is reported rather than refused.
+  const powerAwareWarnings = new Set<string>()
   for (const [i, [port, binding]] of entries.entries()) {
     if (port === config.power.vdd || port === config.power.vss)
       throw new IbisError(
@@ -477,6 +481,9 @@ export function convertIbisComponentToSpice(
       name: `${name}_BUF${i}`,
     })
     subcircuits.push(converted.source)
+    const keywords = powerAwareKeywords(converted.buffer)
+    if (binding.mode === "output" && keywords.length > 0)
+      powerAwareWarnings.add(powerAwareWarning({ model, keywords }))
     mapping[`PAD${i}`] = port
     let die = `PAD${i}`
     if (config.packageModel === "pin_rlc") {
@@ -547,9 +554,11 @@ export function convertIbisComponentToSpice(
   return {
     source: [...lines, ...subcircuits].join("\n") + "\n",
     spicePinMapping: mapping,
-    warnings:
-      config.packageModel === "none"
+    warnings: [
+      ...(config.packageModel === "none"
         ? ["Package parasitics excluded by explicit packageModel=none"]
-        : [],
+        : []),
+      ...powerAwareWarnings,
+    ],
   }
 }
