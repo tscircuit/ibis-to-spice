@@ -35,6 +35,26 @@ export interface IbisWaveform {
       maximumVoltage: number | null,
     ]
   >
+  /**
+   * The [Composite Current] that follows this waveform: the current into the
+   * pullup (power) rail over the same edge, pre-driver current included. The
+   * converter does not apply it; see IbisPowerAware.
+   */
+  compositeCurrent?: IbisTable
+}
+
+/**
+ * IBIS 5.0 power-aware data of a driver. [ISSO PU] and [ISSO PD] give the
+ * effective pullup and pulldown current against the shift of their rail from
+ * its nominal voltage. With [Composite Current] they describe how the driver
+ * responds to rail noise and how much current it draws from the rail. The
+ * converter does not apply them: its output is exact only while the die
+ * rails of a driving buffer hold their nominal voltages. Conversion is
+ * refused where the converter's own package model lets such a rail move.
+ */
+export interface IbisPowerAware {
+  issoPullup?: IbisTable
+  issoPulldown?: IbisTable
 }
 
 export interface IbisBuffer {
@@ -55,6 +75,8 @@ export interface IbisBuffer {
   groundClampReference?: IbisRange
   externalReference?: IbisRange
   ramp?: IbisRamp
+  /** [ISSO PU] and [ISSO PD], when the model gives them. */
+  powerAware?: IbisPowerAware
   waveforms: IbisWaveform[]
 }
 
