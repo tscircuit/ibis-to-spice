@@ -1,6 +1,22 @@
 import { expect, test } from "bun:test"
-import { convertIbisBuffer, parseIbis } from "../../lib"
+import { convertIbisBuffer, parseIbis, type IbisDocument } from "../../lib"
 import { inputModelSource } from "../fixtures/input-model"
+
+/** The C_comp cards of the RX model's input netlist. */
+function cCompCards({
+  document,
+  separateReferences,
+}: {
+  document: IbisDocument
+  separateReferences: boolean
+}) {
+  return convertIbisBuffer(document, "RX", {
+    mode: "input",
+    separateReferences,
+  })
+    .source.split("\n")
+    .filter((line) => line.startsWith("Ccomp"))
+}
 
 test("each split C_comp part connects the pad to its own rail", () => {
   const document = parseIbis(
@@ -16,17 +32,13 @@ test("each split C_comp part connects the pad to its own rail", () => {
         "[Pullup]\n-1.2 1m 1m 1m\n1.2 -1m -1m -1m\n[Pulldown]\n-1.2 -1m -1m -1m\n1.2 1m 1m 1m",
     }),
   )
-  const capacitors = (separateReferences: boolean) =>
-    convertIbisBuffer(document, "RX", { mode: "input", separateReferences })
-      .source.split("\n")
-      .filter((line) => line.startsWith("Ccomp"))
-  expect(capacitors(true)).toEqual([
+  expect(cCompCards({ document, separateReferences: true })).toEqual([
     "Ccomp_pu PAD PU_REF 1e-13",
     "Ccomp_pd PAD PD_REF 2e-13",
     "Ccomp_pc PAD PC_REF 3e-13",
     "Ccomp_gc PAD GC_REF 4e-13",
   ])
-  expect(capacitors(false)).toEqual([
+  expect(cCompCards({ document, separateReferences: false })).toEqual([
     "Ccomp_pu PAD VDD 1e-13",
     "Ccomp_pd PAD VSS 2e-13",
     "Ccomp_pc PAD VDD 3e-13",
