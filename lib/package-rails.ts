@@ -20,10 +20,12 @@ export function resolveRailReferences({
   pins,
   buffers,
   corner,
+  dieRailVoltages,
 }: {
   pins: IbisConversionMetadata["pins"]
   buffers: ConvertedBuffer[]
   corner: IbisCorner
+  dieRailVoltages: Record<string, number>
 }): Map<string, RailReference> {
   const rails = new Map<string, RailReference>()
   for (const [index, pin] of pins.entries()) {
@@ -42,6 +44,7 @@ export function resolveRailReferences({
           corner,
           "external reference",
         )
+      if (Object.hasOwn(dieRailVoltages, port)) voltageVolts = dieRailVoltages[port]
       const previous = rails.get(port)
       if (
         previous?.voltageVolts !== undefined &&
@@ -51,7 +54,7 @@ export function resolveRailReferences({
       ) {
         throw new IbisError(
           "invalid_package",
-          `${port}: incompatible IBIS die voltages`,
+          `${port}: incompatible IBIS die voltages ${previous.voltageVolts} V and ${voltageVolts} V at the ${corner} corner; set dieRailVoltages to choose one`,
         )
       }
       if (voltageVolts === undefined) voltageVolts = previous?.voltageVolts

@@ -212,6 +212,12 @@ export interface IbisModelDefinition {
    * stands for. The pin's package branch becomes N balls in parallel.
    */
   packageBallCounts?: Record<string, number>
+  /**
+   * Rail port -> volts. An ideal die bias on that rail uses this voltage
+   * instead of the selected models' own reference voltages, which may then
+   * disagree. Use it when a board source sets a rail the models share.
+   */
+  dieRailVoltages?: Record<string, number>
 }
 export type IbisPackageDieRails = "ideal-bias" | "package"
 export type IbisPinRunState =

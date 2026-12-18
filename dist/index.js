@@ -650,7 +650,8 @@ var DIE_VOLTAGE_TOLERANCE_VOLTS = 1e-8;
 function resolveRailReferences({
   pins,
   buffers,
-  corner
+  corner,
+  dieRailVoltages
 }) {
   const rails = /* @__PURE__ */ new Map();
   for (const [index, pin] of pins.entries()) {
@@ -667,11 +668,12 @@ function resolveRailReferences({
           corner,
           "external reference"
         );
+      if (Object.hasOwn(dieRailVoltages, port)) voltageVolts = dieRailVoltages[port];
       const previous = rails.get(port);
       if (previous?.voltageVolts !== void 0 && voltageVolts !== void 0 && Math.abs(previous.voltageVolts - voltageVolts) > DIE_VOLTAGE_TOLERANCE_VOLTS) {
         throw new IbisError(
           "invalid_package",
-          `${port}: incompatible IBIS die voltages`
+          `${port}: incompatible IBIS die voltages ${previous.voltageVolts} V and ${voltageVolts} V at the ${corner} corner; set dieRailVoltages to choose one`
         );
       }
       if (voltageVolts === void 0) voltageVolts = previous?.voltageVolts;
@@ -1060,7 +1062,7 @@ function buildExtendedPackage({
   sourceLabel,
   railOptions
 }) {
-  const { dieRails, ballCounts, isDefault } = railOptions;
+  const { dieRails, ballCounts, dieRailVoltages, isDefault } = railOptions;
   const terminals = resolvePackageTerminals({
     mapping,
     mappedPins: metadata.packageData.mappedPins,
@@ -1078,7 +1080,8 @@ function buildExtendedPackage({
   const railReferences = resolveRailReferences({
     pins: metadata.pins,
     buffers,
-    corner
+    corner,
+    dieRailVoltages
   });
   const input = { terminals, coupled, component, references: railReferences };
   let network;
@@ -1238,7 +1241,8 @@ function describePhysicalBranch({
 // lib/package-rail-options.ts
 function resolvePackageRailOptions({
   definition,
-  packageData
+  packageData,
+  bufferReferencePorts
 }) {
   const dieRails = definition.packageDieRails || "ideal-bias";
   if (dieRails !== "ideal-bias" && dieRails !== "package")
@@ -1265,13 +1269,44 @@ function resolvePackageRailOptions({
         `${physicalPin}: ball counts apply to mapped power, ground or reference rail pins`
       );
   }
+  const dieRailVoltages = definition.dieRailVoltages || {};
+  const voltageEntries = Object.entries(dieRailVoltages).sort(
+    ([a], [b]) => a.localeCompare(b)
+  );
+  for (const [port, volts] of voltageEntries) {
+    if (!Number.isFinite(volts))
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltage must be a finite number, not ${volts}`
+      );
+    if (!bufferReferencePorts.includes(port))
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages apply to ports a buffer uses as a reference`
+      );
+    if (definition.packagePolicy !== "vendor")
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages need packagePolicy "vendor"`
+      );
+    if (dieRails === "package")
+      throw new IbisError(
+        "invalid_die_rail_voltage",
+        `${port}: die rail voltages need packageDieRails "ideal-bias"`
+      );
+  }
   const isDefault = dieRails === "ideal-bias" && entries.length === 0;
-  return {
+  const result = {
     dieRails,
     ballCounts,
-    isDefault,
-    identity: { dieRails, ballCounts: entries }
+    dieRailVoltages,
+    isDefault
   };
+  if (isDefault && voltageEntries.length === 0) return result;
+  result.identity = { dieRails, ballCounts: entries };
+  if (voltageEntries.length > 0)
+    result.identity.dieRailVoltages = voltageEntries;
+  return result;
 }
 
 // lib/capture-edge.ts
@@ -1836,7 +1871,10 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
       stimulusHash: schedule?.sha256
     });
   }
-  const railPorts = new Set(pins.flatMap((pin) => Object.values(pin.references)));
+  const bufferReferencePorts = [
+    ...new Set(pins.flatMap((pin) => Object.values(pin.references)))
+  ].sort();
+  const railPorts = new Set(bufferReferencePorts);
   if (definition.packagePolicy === "vendor" && (definition.packageDieRails === "package" || Object.keys(definition.packageBallCounts || {}).length > 0)) {
     for (const [pin, port] of mapped) {
       const model = component.pins[pin].model.toLowerCase();
@@ -1886,11 +1924,15 @@ function convertIbisModelToSpice(input, definition, run, options = {}) {
   rails.forEach((port, i) => {
     mapping[`REF${i}`] = port;
   });
-  const railOptions = resolvePackageRailOptions({ definition, packageData });
+  const railOptions = resolvePackageRailOptions({
+    definition,
+    packageData,
+    bufferReferencePorts
+  });
   const usesExtendedPackage = definition.packagePolicy === "vendor" && (!railOptions.isDefault || !usesSignalSeriesOnly(packageData));
   const identityMetadata = usesExtendedPackage ? { ...metadata, packagePolicy: "omit", omissions: [PACKAGE_OMISSION] } : metadata;
   const identity = [identityMetadata, schedules, duration];
-  if (railOptions.isDefault === false) identity.push(railOptions.identity);
+  if (railOptions.identity) identity.push(railOptions.identity);
   const name = `IBIS_${sourceHash(JSON.stringify(identity)).slice(0, 20)}`;
   let extendedPackage;
   if (usesExtendedPackage) {

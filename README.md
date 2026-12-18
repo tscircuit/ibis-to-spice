@@ -118,6 +118,7 @@ Simultaneous switching noise (SSN) is the dip of a chip's internal (die) supply 
 |---|---|---|---|
 | `packageDieRails` | `"ideal-bias" \| "package"` | `"ideal-bias"` | `"package"` emits no `VDIE` sources. Every die pullup, pulldown, power-clamp and ground-clamp rail reaches the board only through its package R/L/C, including a pin shared by both clamps, a merged rail bus, and zero-R, zero-L or capacitor-only branches. A rail port that maps no physical pin is a direct terminal. No die capacitance is added; callers choose it. |
 | `packageBallCounts` | `Record<physicalPin, number>` | `{}` | A mapped rail pin stands for N ≥ 1 identical balls in parallel. A scalar branch becomes R/N, L/N and N times the board-side and die-side shunt C. Extra balls add reference capacitance. The converter folds lossless copies into the inductance matrix and keeps a parallel series branch for resistive copies. Each physical pin has its own count, which defaults to one. |
+| `dieRailVoltages` | `Record<railPort, number>` | `{}` | Volts for a rail port's ideal die bias (`VDIE`), in place of the selected models' own reference voltages at the corner. The models on that rail may then disagree. Use it when a board source sets a rail the models share. A rail with no die bias, behind a lossless branch, already sits at the board rail. A non-finite voltage, a port no buffer uses as a reference, `packagePolicy: "omit"` or `packageDieRails: "package"` is an error. |
 
 ```ts
 const result = convertIbisModelToSpice(source, {

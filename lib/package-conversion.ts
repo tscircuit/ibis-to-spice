@@ -92,7 +92,7 @@ export function buildExtendedPackage({
   sourceLabel: string
   railOptions: PackageRailOptions
 }): ExtendedPackage {
-  const { dieRails, ballCounts, isDefault } = railOptions
+  const { dieRails, ballCounts, dieRailVoltages, isDefault } = railOptions
   const terminals = resolvePackageTerminals({
     mapping,
     mappedPins: metadata.packageData.mappedPins,
@@ -111,6 +111,7 @@ export function buildExtendedPackage({
     pins: metadata.pins,
     buffers,
     corner,
+    dieRailVoltages,
   })
   const input = { terminals, coupled, component, references: railReferences }
   let network: PackageNetwork
