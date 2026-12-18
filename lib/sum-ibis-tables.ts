@@ -1,10 +1,11 @@
 import type { IbisRange, IbisTable } from "./types"
 
 /**
- * A table's value in one corner column at `x`: linear between samples, and
- * the end value outside the table, as the converter's bounded pwl() reads it.
+ * A table's current in one corner column at voltage `x`: linear between
+ * samples, and the end current outside the table, as the converter's bounded
+ * pwl() reads it.
  */
-function valueAt({
+function currentAt({
   table,
   x,
   column,
@@ -28,7 +29,7 @@ function valueAt({
   return last[column]
 }
 
-/** True when every row of `table` has a value in `column`. */
+/** True when every row of `table` has a current in `column`. */
 function hasColumn({
   table,
   column,
@@ -41,7 +42,7 @@ function hasColumn({
 
 /**
  * The sum of I-V tables that share a reference, sampled on the union of their
- * voltages. Each table holds its end value outside its own range, so the sum
+ * voltages. Each table holds its end current outside its own range, so the sum
  * matches the converter's reading of each table separately. A corner column
  * that any table leaves as NA is NA in the sum.
  */
@@ -57,7 +58,7 @@ export function sumIbisTables({ tables }: { tables: IbisTable[] }): IbisTable {
     const currents = columns.map((column, index) => {
       if (!complete[index]) return null
       let total = 0
-      for (const table of tables) total += valueAt({ table, x, column })!
+      for (const table of tables) total += currentAt({ table, x, column })!
       return total
     }) as IbisRange
     return [x, ...currents]
