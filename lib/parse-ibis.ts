@@ -7,6 +7,7 @@ import type {
   IbisDocument,
   IbisRampRatio,
   IbisRange,
+  IbisReceiverThresholds,
   IbisTable,
   IbisWaveform,
 } from "./types"
@@ -202,6 +203,32 @@ function cCompCorner({
   return dieCapacitance({ name, fields })
 }
 
+/** Read [Receiver Thresholds]; a subparameter given as NA is left out. */
+function receiverThresholds({
+  name,
+  section,
+}: {
+  name: string
+  section: Section
+}): IbisReceiverThresholds {
+  const thresholds: IbisReceiverThresholds = { subparameters: {} }
+  for (const [key, tokens] of Object.entries(parameters(section))) {
+    if (!tokens[0])
+      throw new IbisError(
+        "invalid_receiver_thresholds",
+        `${name}: [Receiver Thresholds] ${key} has no value`,
+      )
+    if (key === "reference_supply") {
+      thresholds.referenceSupply = tokens[0].toLowerCase()
+      continue
+    }
+    const quantity = ibisNumber(tokens[0])
+    if (quantity === null) continue
+    thresholds.subparameters[key] = quantity
+  }
+  return thresholds
+}
+
 function parseBuffer(name: string, text: string): IbisBuffer {
   const parsed = sections(text)
   const first = parameters(parsed[0])
@@ -252,6 +279,7 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       "falling waveform",
       "ramp",
       "c comp corner",
+      "receiver thresholds",
       "end model data",
     ]
     if (!supported.includes(section.key))
@@ -273,6 +301,8 @@ function parseBuffer(name: string, text: string): IbisBuffer {
       if (corners.capacitanceByRail)
         buffer.capacitanceByRail = corners.capacitanceByRail
     }
+    if (section.key === "receiver thresholds")
+      buffer.receiverThresholds = receiverThresholds({ name, section })
     if (section.key === "ramp") {
       const fields = parameters(section)
       buffer.ramp = {
