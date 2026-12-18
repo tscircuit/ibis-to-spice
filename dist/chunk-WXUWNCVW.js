@@ -360,7 +360,7 @@ function ibisNumber(token) {
     f: 1e-15
   };
   const suffix = match[2];
-  if (!/^[TGMkmunpf]?(?:V|A|[Oo]hms?|F|H|s)?$/.test(suffix))
+  if (!/^[TGMkmunpf]?(?:V|A|[Oo]hms?|F|H|[sS])?$/.test(suffix))
     throw new IbisError(
       "invalid_number",
       `Unsupported IBIS numeric suffix: ${token}`
